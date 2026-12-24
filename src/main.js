@@ -25,8 +25,8 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(1);
 document.body.prepend(renderer.domElement);
 
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 900), rig = new THREE.Group();
-rig.add(camera); scene.add(rig);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, .05, 900), rig = new THREE.Group(), body = new THREE.Group();
+rig.add(body); body.add(camera); scene.add(rig);                // rig: مستوى الأرض، body: رفع النظر واليدين في وضع الجلوس
 // البيئات تُبنى عند أول استخدام فقط
 const worlds = {}; let world = null, aboard = false, helm = false;
 function setEnv(kind) {
@@ -43,6 +43,27 @@ function place(x, z, yaw) {
   readHead(); const y = inXR() ? player.yaw - rig.rotation.y : 0; rig.rotation.y = yaw - y; player.look.yaw = player.look.pitch = 0;
   rig.updateMatrixWorld(true); camera.getWorldPosition(tmp); rig.position.x += x - tmp.x; rig.position.z += z - tmp.z; rig.position.y = world.floor(x, z) ?? 0; climb.on = false; rig.updateMatrixWorld(true); readHead();
 }
+// ---------- الجلوس والتوسيط والراحة (من محاكي الزورق) ----------
+const EYE = 1.65, get = (k, d) => { try { return localStorage.getItem('le-sim-' + k) ?? d; } catch { return d; } }, put = (k, v) => { try { localStorage.setItem('le-sim-' + k, v); } catch { /* تجاهل */ } };
+const comfort = { sit: get('posture', 'stand') === 'sit', smooth: get('turn', 'snap') === 'smooth', vignette: get('vignette', '1') === '1', lift: 0, duck: false, dy: 0, k: 0 };
+function calibrate() { comfort.lift = inXR() && comfort.sit ? Math.max(0, Math.min(.9, EYE - camera.position.y)) : 0; comfort.duck = false; comfort.dy = 0; body.position.y = comfort.lift; rig.updateMatrixWorld(true); readHead(); }
+function setPosture(sit) { comfort.sit = sit; put('posture', sit ? 'sit' : 'stand'); recenter(); }
+// التوسيط: معايرة ارتفاع النظر، ثم مواجهة مقدمة الزورق أو هدف الخطوة
+function recenter() {
+  calibrate(); if (climb.on || !world) return;
+  if (aboard && world.rhib) { const r = world.rhib; place(...world.toWorld(r, 0, helm ? 0 : .3), r.yaw); }
+  else if (state === 'menu') place(0, 3.6, 0);
+  else { const g = run?.guide?.(), t = g?.to || g?.look; if (t) { const x = player.pos.x, z = player.pos.z, a = Math.atan2(x - t.x, z - t.z), y = rig.position.y; place(x, z, a); rig.position.y = y; rig.updateMatrixWorld(true); readHead(); } }
+  guide.reset(); if (menu.mesh.visible) putMenu();
+}
+const vigU = { k: { value: 0 } }, vig = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShaderMaterial({ uniforms: vigU, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 q; void main(){ q=(uv-.5)*12.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 q; uniform float k; void main(){ float r=length(q), e=mix(2.2,.62,k); gl_FragColor=vec4(0.,0.,0.,smoothstep(e,e+.45,r)*min(1.,k*2.)); }' })); vig.position.z = -1; vig.renderOrder = 9; vig.visible = false; vig.frustumCulled = false; camera.add(vig);
+function updateBody(dt) {
+  if (!inXR()) { body.position.y = 0; vig.visible = false; return; }
+  comfort.dy += ((comfort.duck ? .55 : 0) - comfort.dy) * Math.min(1, dt * 8); body.position.y = Math.max(Math.min(0, .75 - camera.position.y), comfort.lift - comfort.dy);
+  const r = world.rhib, turn = helm && r ? Math.min(.8, Math.abs(r.steer) * Math.min(1, Math.abs(r.speed) / 5)) + (Math.abs(r.speed) > 9 ? .12 : 0) : 0, want = comfort.vignette && state === 'play' ? Math.max(turn, comfort.move ? .5 : 0) : 0;
+  comfort.k += (want - comfort.k) * Math.min(1, dt * 6); comfort.move = false; vigU.k.value = comfort.k; vig.visible = comfort.k > .02;
+}
+function turnBy(a) { const c = player.pos.clone(); rig.rotation.y += a; rig.updateMatrixWorld(true); camera.getWorldPosition(tmp); rig.position.x += c.x - tmp.x; rig.position.z += c.z - tmp.z; rig.updateMatrixWorld(true); readHead(); }
 // حمل اللاعب مع الزورق المتحرك
 function carry() {
   const r = world.rhib; if (!r) return; if (!aboard) { r.px = r.x; r.pz = r.z; r.pyaw = r.yaw; return; } const d = r.yaw - r.pyaw, x = rig.position.x - r.px, z = rig.position.z - r.pz, c = Math.cos(d), s = Math.sin(d);
@@ -80,7 +101,7 @@ function draw(kind, hand) {
 
 // ---------- وحدات تحكم Quest ----------
 for (let i = 0; i < 2; i++) {
-  const r = renderer.xr.getController(i); rig.add(r);
+  const r = renderer.xr.getController(i); body.add(r);
   r.addEventListener('connected', e => {
     const side = e.data.handedness; if (side !== 'left' && side !== 'right') return;
     const s = side === 'right' ? -1 : 1, glove = new THREE.Mesh(handGeometry(0x15171a, s, .75), gloveMat); glove.rotation.set(Math.PI / 2 - .25, 0, s * 1.35); glove.position.set(0, -.015, .06);
@@ -103,7 +124,7 @@ function nearHip(h) {
   h.ray.getWorldPosition(tmp); const y = tmp.y - rig.position.y, hh = player.head.y - rig.position.y; tmp.sub(player.head); const c = Math.cos(player.yaw), s = Math.sin(player.yaw), lx = tmp.x * c - tmp.z * s, lz = tmp.x * s + tmp.z * c;
   return y < hh * .74 && y > hh * .3 && Math.hypot(lx, lz) < .52 && Math.abs(lx) > .04 ? (lx > 0 ? 'pistol' : 'taser') : null;
 }
-function trigger(h) { const k = panelAt(h); if (k) { if (k.i >= 0) choose(k.p, k.i); return; } if (gear.kind && (!h || gear.hand === h.side)) fire(h); }
+function trigger(h) { if (h?.drag) return; const k = panelAt(h); if (k) { if (k.i >= 0) choose(k.p, k.i); return; } if (state !== 'pause' && gear.kind && (!h || gear.hand === h.side)) fire(h); }
 // ---------- تسلق السلم ----------
 const nearLadder = h => { const L = world.ladder; if (!L || world.mode !== 'ship') return false; h.ray.getWorldPosition(tmp); return Math.abs(tmp.x - L.x) < .42 && Math.abs(tmp.z - L.z) < .55 && tmp.y > L.y0 && tmp.y < L.y1; };
 const canClimb = () => { const L = world.ladder; return L && world.mode === 'ship' && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 1.35 && player.pos.x > L.x - .3; };
@@ -114,25 +135,27 @@ function updateClimb(dt) {
   if (!climb.on) return; const L = world.ladder, base = world.floor(player.pos.x, player.pos.z, 1.5) ?? 0;
   if (inXR()) {
     const g = Object.values(hands).filter(h => h.grab != null), h = g.includes(climb.last) ? climb.last : g[0];
-    if (!h) { climb.on = false; if (rig.position.y > base + .5) run?.climb?.('slip'); return; }
+    if (!h) { if ((climb.grace = (climb.grace || 0) - dt) > 0) return; climb.on = false; if (rig.position.y > base + .5) run?.climb?.('slip'); return; }
     if (climb.last !== h) { climb.last = h; h.ray.getWorldPosition(tmp); h.grab = tmp.y; }
     const ay = hands.left?.src.gamepad?.axes[3] || 0; if (Math.abs(ay) > .3) h.grab -= ay * .7 * dt; h.ray.getWorldPosition(tmp); rig.position.y += h.grab - tmp.y;
   } else { const v = (keys.KeyF || keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0); rig.position.y += v * .85 * dt; climb.rung = (climb.rung || 0) + Math.abs(v) * dt; if (climb.rung > .4) { climb.rung = 0; audio.step(); } }
   if (rig.position.y >= L.deck - .12) return mount(); if (rig.position.y < base) { rig.position.y = base; if (!inXR()) climb.on = false; } rig.updateMatrixWorld(true);
 }
-function squeeze(h) { if (nearLadder(h) && grabRung(h)) return; const hip = nearHip(h); if (!hip) return; if (gear.kind && gear.hand === h.side) draw(null); else draw(hip, h.side); buzz(h); }
+function squeeze(h) { const m = panelAt(h); if (m?.p === menu) { h.drag = { d: m.d, off: menu.mesh.position.clone().sub(ray.ray.at(m.d, new V3())) }; buzz(h, .3, 20); return; } if (state === 'pause') return; if (nearLadder(h) && grabRung(h)) return; const hip = nearHip(h); if (!hip) return; if (gear.kind && gear.hand === h.side) draw(null); else draw(hip, h.side); buzz(h); }
 
 function pollXR(dt) {
   for (const h of Object.values(hands)) {
     const gp = h.src.gamepad; if (!gp) continue; const B = gp.buttons.map(b => b.pressed), was = h.prev, on = i => B[i] && !was[i], ax = gp.axes[2] || 0, ay = gp.axes[3] || 0;
-    if (on(0)) trigger(h); if (on(1)) squeeze(h); if (!B[1] && h.grab != null) h.grab = null;
+    if (on(0)) trigger(h); if (on(1)) squeeze(h); if (h.drag) { if (!B[1] || !menu.mesh.visible) h.drag = null; else { h.drag.d = Math.max(.7, Math.min(4, h.drag.d - (Math.abs(ay) > .2 ? ay * 1.4 * dt : 0))); rayFrom(h).ray.at(h.drag.d, menu.mesh.position).add(h.drag.off); menu.mesh.rotation.y = Math.atan2(player.head.x - menu.mesh.position.x, player.head.z - menu.mesh.position.z); h.prev = B; h.line.visible = true; h.line.scale.z = h.drag.d; continue; } } if (!B[1] && h.grab != null) h.grab = null;
     if (h.side === 'left') {
-      if (helm) { const z = v => Math.abs(v) < .15 ? 0 : v; world.rhib.thr = -z(ay); world.rhib.steer = z(ax); } else if (!climb.on && Math.hypot(ax, ay) > .18) { const y = player.yaw, sp = 1.9 * dt; move((ax * Math.cos(y) + ay * Math.sin(y)) * sp, (-ax * Math.sin(y) + ay * Math.cos(y)) * sp); }
-      if (on(4) && cmd.options.length) { cmd.select((cmd.sel + 1) % cmd.options.length); audio.ui(); buzz(h, .3, 20); }
-      if (on(5) && cmd.options.length) choose(cmd, cmd.sel);
+      if (helm) { const z = v => Math.abs(v) < .15 ? 0 : v; world.rhib.thr = -z(ay); world.rhib.steer = z(ax); } else if (!climb.on && state !== 'pause' && Math.hypot(ax, ay) > .18) { comfort.move = true; const y = player.yaw, sp = 1.9 * dt; move((ax * Math.cos(y) + ay * Math.sin(y)) * sp, (-ax * Math.sin(y) + ay * Math.cos(y)) * sp); }
+      if (on(3)) { recenter(); audio.ui(); buzz(h, .4, 30); if (voice.on) voice.play(['recenter']); }
+      if (on(4) && state === 'play' && cmd.options.length) { cmd.select((cmd.sel + 1) % cmd.options.length); audio.ui(); buzz(h, .3, 20); }
+      if (on(5) && state === 'play' && cmd.options.length) choose(cmd, cmd.sel);
     } else {
-      if (Math.abs(ax) > .7 && !h.snap) { h.snap = true; const c = player.pos.clone(); rig.rotation.y -= Math.sign(ax) * Math.PI / 6; rig.updateMatrixWorld(true); camera.getWorldPosition(tmp); rig.position.x += c.x - tmp.x; rig.position.z += c.z - tmp.z; } else if (Math.abs(ax) < .4) h.snap = false;
-      if (on(4)) reload(); if (on(3) && state === 'play') setGuide((guide.level + 1) % 3); if (B[5]) { h.hold = (h.hold || 0) + dt; if (h.hold > 1 && state !== 'menu') { h.hold = -99; showMenu(); } } else h.hold = 0;
+      if (comfort.smooth) { if (Math.abs(ax) > .2 && Math.abs(ax) > Math.abs(ay)) { turnBy(-ax * 1.6 * dt); comfort.move = true; } } else if (Math.abs(ax) > .7 && !h.snap) { h.snap = true; turnBy(-Math.sign(ax) * Math.PI / 6); } else if (Math.abs(ax) < .4) h.snap = false;
+      if (ay > .75 && ay > Math.abs(ax) * 1.5 && !h.low && state === 'play' && !climb.on) { h.low = true; comfort.duck = !comfort.duck; buzz(h, .3, 20); } else if (ay < .4) h.low = false;
+      if (on(4)) reload(); if (on(3) && state === 'play') setGuide((guide.level + 1) % 3); if (B[5]) { h.hold = (h.hold || 0) + dt; if (h.hold > 1 && state !== 'menu') { h.hold = -99; state === 'play' ? pause() : state === 'pause' ? resume() : showMenu(); } } else h.hold = 0;
     }
     h.prev = B;
     const k = panelAt(h); h.line.visible = !!k; if (k) { h.line.scale.z = k.d; if (k.i >= 0 && k.p.select(k.i)) buzz(h, .2, 12); }
@@ -140,7 +163,7 @@ function pollXR(dt) {
 }
 
 // ---------- الإرشاد ثلاثي الأبعاد ----------
-const guide = makeGuide({ scene, rig, camera, player, world: () => world, xr: inXR, blocked: (x, z, r) => hitsSolid(x, z, r) || !!(world.walk && !world.walk(x, z, rig.position.y)), onStep(g, next) { if (next && g.n > 1) { audio.tone(660, .09, .07); audio.tone(990, .16, .07, .09); buzz(hands.left, .35, 45); } else audio.tone(g.color === 'danger' ? 320 : 740, .12, .07); voice.step(g.say || g.title, g.color === 'danger'); } });
+const guide = makeGuide({ scene, rig, camera, player, world: () => world, xr: inXR, blocked: (x, z, r) => hitsSolid(x, z, r) || !!(world.walk && !world.walk(x, z, rig.position.y)), onStep(g, next) { if (next && g.n > 1) { audio.tone(660, .09, .07); audio.tone(990, .16, .07, .09); buzz(hands.left, .35, 45); } else audio.tone(g.color === 'danger' ? 320 : 740, .12, .07); voice.step(g.say || g.title, g.color === 'danger'); }, onCourse(k) { voice.step(k === 'ok' ? 'turn:ok' : 'turn:' + k); if (k === 'ok') { audio.tone(784, .12, .07); audio.tone(1175, .18, .07, .1); } else { audio.tone(392, .16, .09, 0, 'triangle'); audio.tone(330, .2, .09, .18, 'triangle'); for (const h of Object.values(hands)) buzz(h, .5, 90); } } });
 try { voice.on = localStorage.getItem('le-sim-voice') !== '0'; } catch { /* تجاهل */ } voice.load();
 function setVoice(v) { voice.on = v; if (!v) voice.stop(); try { localStorage.setItem('le-sim-voice', v ? '1' : '0'); } catch { /* تجاهل */ } }
 try { const k = localStorage.getItem('le-sim-guide'); if (k !== null) guide.level = Math.min(2, Math.max(0, +k || 0)); } catch { /* تجاهل */ }
@@ -174,13 +197,14 @@ function refreshCmd(opts) {
 function choose(p, i) { const o = p.options[i]; if (!o) return; audio.ui(); if (p === cmd) { refreshCmd([]); if (o.t.length > 3) subtitle(null, o.t); } o.fn(); }
 function subtitle(person, text, mood) { speaking = { person, until: performance.now() + 1900 + text.length * 62 }; sub.set({ lines: [{ t: person ? text : 'أنت: ' + text, s: 50, b: 1, c: person ? (mood === 'angry' ? '#ffb3a6' : '#ffffff') : '#a9e8cb' }], accent: person ? (mood === 'angry' ? '#d2543f' : '#5f7f96') : '#2f9e6f' }); sub.mesh.visible = true; }
 function start(id) {
+  comfort.duck = false; climb.grace = 0;
   current = [...SCENARIOS, ...SEA_SCENARIOS].find(s => s.id === id); const kind = SEA_SCENARIOS.includes(current) ? 'sea' : 'street'; if (world.kind !== kind) setEnv(kind); clearScene(); current.prep?.(world); status = ''; aboard = !!current.aboard; helm = !!current.helm; draw(null); Object.assign(gear, { ammo: 15, taserShots: 2, reloading: 0 }); const g = gen;
   place(...current.start); state = 'play'; menu.mesh.visible = false; score = new Score(current.id, current.name, ''); score.guide = guide.level; guide.reset(); objective = ''; mountCmd(); cmd.set({ lines: [], options: [] });
   const ctx = {
     world, score, player, audio, hitObjects: ctxHit, variant: forced, setVariant(v) { score.variant = v; return v; },
     person(o, x, z, r) { const p = makePerson(o); p.root.position.set(x, world.floor(x, z) ?? 0, z); p.root.rotation.y = r; scene.add(p.root); people.push(p); return p; },
     add(o) { scene.add(o); dynObjs.push(o); o.updateMatrixWorld(true); }, remove(o) { o.removeFromParent(); dynObjs.splice(dynObjs.indexOf(o), 1); }, solid(a, b, c, d) { dynSolids.push([a, b, c, d]); },
-    say(p, t, mood) { p.say(1 + t.length * .055); subtitle(p, t, mood); audio.speak(t, mood); }, options: o => refreshCmd(o), objective(t) { objective = t; refreshCmd(); },
+    say(p, t, mood) { subtitle(p, t, mood); const L = voice.line(t, p.root.position); p.say(L || 1 + t.length * .055); if (L) speaking.until = Math.max(speaking.until, performance.now() + L * 1000 + 500); }, options: o => refreshCmd(o), objective(t) { objective = t; refreshCmd(); },
     later(s, fn) { timers.push({ t: s, fn, g }); }, weapon: () => gear.kind, hurt() { hurtM.visible = true; hurtM.material.opacity = .65; audio.bad(); for (const h of Object.values(hands)) buzz(h, 1, 300); },
     aiming(p) { if (!gear.kind) return null; if (inXR()) rayFrom(hands[gear.hand]); else ray.setFromCamera({ x: 0, y: 0 }, camera); p.headPos(tmp).y -= .4; return ray.ray.distanceToPoint(tmp) < .6 ? gear.kind : null; },
     blocked(a, b) { const d = b.clone().sub(a), L = d.length(); ray.set(a.clone(), d.normalize()); ray.near = .6; ray.far = L - .25; return ray.intersectObjects([world.group, ...dynObjs], true).some(i => i.object.name !== 'clear' && i.object.name !== 'line'); },
@@ -192,14 +216,35 @@ function start(id) {
   run = current.start_(ctx); refreshCmd(); people.forEach(p => p.update(.016));
 }
 function putMenu() { readHead(); const d = 1.75; menu.mesh.position.set(player.pos.x - Math.sin(player.yaw) * d, Math.max(1.35, player.head.y - .08), player.pos.z - Math.cos(player.yaw) * d); menu.mesh.rotation.y = player.yaw; menu.mesh.visible = true; }
+// إيقاف مؤقت: يتجمد المشهد وتسكت الأصوات، وتبقى حالة التمرين كما هي
+function pause(say = true) {
+  if (state !== 'play') return; state = 'pause'; voice.stop(); audio.stopTalk(); cmd.mesh.visible = sub.mesh.visible = false; guide.update(T, 0, null); if (world.rhib) world.rhib.thr = world.rhib.steer = 0; pausePanel(); putMenu(); if (say && voice.on) voice.play(['pause']);
+}
+function pausePanel() {
+  menu.set({ title: 'إيقاف مؤقت', accent: '#2f8fc4', size: 38, bh: 104, reset: true, lines: [{ t: current.name, b: 1, c: '#ffe2a0' }, { t: objective, s: 32, c: '#c9d8e0' }], options: [{ t: 'متابعة التمرين', fn: resume }, ...(inXR() ? [{ t: comfort.sit ? 'الوضعية: جالس' : 'الوضعية: واقف', fn: () => { setPosture(!comfort.sit); pausePanel(); }, half: 1 }, { t: 'إعادة التوسيط', fn: recenter, half: 1 }] : []), { t: 'إعادة التمرين', fn: () => start(current.id), half: 1 }, { t: 'إنهاء والقائمة الرئيسية', fn: showMenu, half: 1 }] });
+}
+function resume() { if (state !== 'pause') return; state = 'play'; menu.mesh.visible = false; climb.grace = 5; if (speaking) { speaking = null; } refreshCmd(); voice.again(); guide.reset(); audio.tone(660, .1, .08); audio.tone(880, .14, .08, .1); }
+// عند كل دخول للنظارة: وقوف أم جلوس؟
+function askPosture() {
+  showMenu(); state = 'menu'; const pick = sit => () => { setPosture(sit); showMenu(); if (voice.on) voice.play([sit ? 'posture:sit' : 'posture:stand']); };
+  menu.set({ title: 'اختر وضعية التدريب', accent: '#2f8fc4', size: 42, bh: 250, reset: true, lines: [{ t: 'اجلس أو قف كما ستتدرب، وانظر أمامك، ثم اختر.', c: '#e6edf1' }, { t: 'الجلوس يرفع نظرك إلى ارتفاع الواقف، فتبقى الأسلحة والسلم والمقود في متناول يدك.', s: 32, c: '#9fd3ff' }, { t: 'يمكنك تغييرها في أي وقت من القائمة أو من لوحة الإيقاف المؤقت.', s: 30, c: '#9fb4c0' }], options: [{ t: 'واقف', fn: pick(false), half: 1 }, { t: 'جالس على كرسي', fn: pick(true), half: 1 }] }); menu.sel = comfort.sit ? 1 : 0; menu.draw(); putMenu(); if (voice.on) voice.play(['posture:ask']);
+}
+function showSettings() {
+  const sea = world.kind === 'sea', T2 = (t, fn) => ({ t, fn: () => { fn(); showSettings(); }, half: 1 });
+  menu.set({ title: 'الإعدادات والراحة', accent: '#2f8fc4', size: 36, bh: 100, reset: true, lines: [{ t: 'تضييق الرؤية أثناء الحركة يقلل الدوار. الالتفات بخطوات أريح من المستمر.', s: 30, c: '#9fb4c0' }], options: [
+    T2(comfort.sit ? 'الوضعية: جالس' : 'الوضعية: واقف', () => setPosture(!comfort.sit)), { t: 'إعادة التوسيط', fn: recenter, half: 1 },
+    T2(comfort.smooth ? 'الالتفات: مستمر' : 'الالتفات: خطوات ٣٠°', () => { comfort.smooth = !comfort.smooth; put('turn', comfort.smooth ? 'smooth' : 'snap'); }), T2('تضييق الرؤية: ' + (comfort.vignette ? 'مفعّل' : 'متوقف'), () => { comfort.vignette = !comfort.vignette; put('vignette', comfort.vignette ? '1' : '0'); }),
+    T2('الإرشاد: ' + LEVELS[guide.level], () => setGuide((guide.level + 2) % 3)), T2('صوت التعليمات: ' + (voice.on ? 'مفعّل' : 'متوقف'), () => setVoice(!voice.on)),
+    T2(world.night ? 'الوقت: ليل' : 'الوقت: نهار', () => world.setTime(!world.night, renderer)), ...(sea ? [T2(world.rough ? 'البحر: متوسط الموج' : 'البحر: هادئ', () => world.setSea(!world.rough))] : []), { t: 'رجوع إلى القائمة الرئيسية', fn: showMenu }] });
+}
 function showMenu() {
   clearScene(); draw(null); state = 'menu'; cmd.mesh.visible = false; aboard = helm = false; const sea = world.kind === 'sea'; if (sea) { world.setMode('ship'); world.moor(17, 27, .56); aboard = true; const [a, b] = world.toWorld(world.rhib, 0, .3); place(a, b, .56); } else place(0, 3.6, 0); const h = history();
-  menu.set({ title: 'محاكي تدريب إنفاذ القانون', size: 33, bh: sea ? 66 : 74, reset: true, lines: [{ t: `المتدرب: ${trainee || 'غير مسجل'}     الجلسات المسجلة: ${h.length}${inXR() ? `     الإطارات: ${Math.round(fps)}/ث` : ''}`, c: '#9fb4c0' }], options: [...list().map(s => ({ t: `${s.name} — ${s.desc}`, fn: () => brief(s.id) })), { t: world.night ? 'الوقت: ليل' : 'الوقت: نهار', fn: () => { world.setTime(!world.night, renderer); showMenu(); }, half: 1 }, { t: 'الإرشاد: ' + LEVELS[guide.level], fn: () => { setGuide((guide.level + 2) % 3); showMenu(); }, half: 1 }, { t: 'صوت التعليمات: ' + (voice.on ? 'مفعّل' : 'متوقف'), fn: () => { setVoice(!voice.on); showMenu(); }, half: 1 }, ...(sea ? [{ t: world.rough ? 'البحر: متوسط الموج' : 'البحر: هادئ', fn: () => { world.setSea(!world.rough); showMenu(); }, half: 1 }] : []), { t: sea ? 'الانتقال إلى بيئة المدينة' : 'الانتقال إلى بيئة البحر', fn: () => { setEnv(sea ? 'street' : 'sea'); showMenu(); }, half: 1 }] }); putMenu();
+  menu.set({ title: 'محاكي تدريب إنفاذ القانون', size: 34, bh: sea ? 78 : 88, reset: true, lines: [{ t: `المتدرب: ${trainee || 'غير مسجل'}     الجلسات المسجلة: ${h.length}${inXR() ? `     الإطارات: ${Math.round(fps)}/ث` : ''}`, c: '#9fb4c0' }], options: [...list().map(s => ({ t: `${s.name} — ${s.desc}`, fn: () => brief(s.id) })), ...(inXR() ? [{ t: comfort.sit ? 'الوضعية: جالس' : 'الوضعية: واقف', fn: () => { setPosture(!comfort.sit); showMenu(); voice.on && voice.play([comfort.sit ? 'posture:sit' : 'posture:stand']); }, half: 1 }, { t: 'إعادة التوسيط', fn: recenter, half: 1 }] : []), { t: 'الإعدادات والراحة', fn: showSettings, half: 1 }, { t: sea ? 'الانتقال إلى بيئة المدينة' : 'الانتقال إلى بيئة البحر', fn: () => { setEnv(sea ? 'street' : 'sea'); showMenu(); }, half: 1 }] }); putMenu();
 }
 // شرح مكتوب ومسموع قبل بدء السيناريو
 function brief(id) {
-  const s = [...SCENARIOS, ...SEA_SCENARIOS].find(q => q.id === id), B = BRIEF[id], d = inXR() ? 'vr' : 'desk', tell = () => voice.play(['brief:' + id, ...B.ctl.map(k => `ctl:${k}:${d}`), 'ready']);
-  menu.set({ title: s.name, accent: '#2f8fc4', size: 34, bh: 88, reset: true, lines: [{ t: B.goal, b: 1, c: '#ffe2a0', s: 37 }, ...B.do.map(t => ({ t: '•  ' + t, s: 33, c: '#e6edf1' })), ...B.ctl.map(k => ({ t: CTL[k][inXR() ? 0 : 1], s: 28, c: '#9fd3ff' })), ...(guide.level ? [{ t: 'اتبع الأسهم على الأرض وبطاقة الخطوة أعلى نظرك.', s: 28, c: '#9fd3ff' }] : [])], options: [{ t: 'ابدأ التمرين', fn: () => start(id) }, { t: 'إعادة الشرح الصوتي', fn: () => { setVoice(true); tell(); }, half: 1 }, { t: 'القائمة الرئيسية', fn: showMenu, half: 1 }] }); tell();
+  const s = [...SCENARIOS, ...SEA_SCENARIOS].find(q => q.id === id), B = BRIEF[id], d = inXR() ? 'vr' : 'desk', tell = () => voice.play(['brief:' + id, ...B.ctl.map(k => `ctl:${k}:${d}`), ...(d === 'vr' && B.ctl.includes('gun') && id !== 'range' ? ['ctl:duck:vr'] : []), 'ready']);
+  menu.set({ title: s.name, accent: '#2f8fc4', size: 34, bh: 84, reset: true, lines: [{ t: B.goal, b: 1, c: '#ffe2a0', s: 37 }, ...B.do.map(t => ({ t: '•  ' + t, s: 33, c: '#e6edf1' })), ...B.ctl.map(k => ({ t: CTL[k][inXR() ? 0 : 1], s: 28, c: '#9fd3ff' })), { t: inXR() ? 'الانحناء: العصا اليمنى للأسفل  •  التوسيط: ضغط العصا اليسرى  •  إيقاف مؤقت: B مطوّلاً' : 'الانحناء: C  •  إيقاف مؤقت: P', s: 28, c: '#9fd3ff' }, ...(guide.level ? [{ t: 'اتبع الأسهم على الأرض وبطاقة الخطوة أعلى نظرك.', s: 28, c: '#9fd3ff' }] : [])], options: [{ t: 'ابدأ التمرين', fn: () => start(id) }, { t: 'إعادة الشرح الصوتي', fn: () => { setVoice(true); tell(); }, half: 1 }, { t: 'القائمة الرئيسية', fn: showMenu, half: 1 }] }); tell();
 }
 function report() {
   const r = lastResult = score.result(trainee); save(r); state = 'report'; helm = false; if (world.rhib) world.rhib.thr = world.rhib.steer = 0; cmd.mesh.visible = false; sub.mesh.visible = false; draw(null); r.pass ? audio.ok() : audio.bad();
@@ -217,7 +262,7 @@ function report() {
 const keys = {}, mouse = { x: 0, y: 0 }; let drag = null, stepT = 0;
 addEventListener('keydown', e => {
   if (state === 'idle' || e.target.tagName === 'INPUT') return; keys[e.code] = true; const n = e.key === '0' ? 10 : +e.key; const p = state === 'play' ? cmd : menu;
-  if (n >= 1 && n <= p.options.length) choose(p, n - 1); if (e.code === 'KeyQ') draw(gear.kind === 'pistol' ? null : 'pistol', 'right'); if (e.code === 'KeyE') draw(gear.kind === 'taser' ? null : 'taser', 'right'); if (e.code === 'KeyR') reload(); if (e.code === 'KeyG' && state === 'play') setGuide((guide.level + 1) % 3); if (e.code === 'KeyM') showMenu();
+  if (n >= 1 && n <= p.options.length) choose(p, n - 1); if (e.code === 'KeyQ') draw(gear.kind === 'pistol' ? null : 'pistol', 'right'); if (e.code === 'KeyE') draw(gear.kind === 'taser' ? null : 'taser', 'right'); if (e.code === 'KeyR') reload(); if (e.code === 'KeyG' && state === 'play') setGuide((guide.level + 1) % 3); if (e.code === 'KeyP') state === 'pause' ? resume() : pause(); if (e.code === 'KeyM') showMenu();
 });
 addEventListener('keyup', e => { keys[e.code] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 renderer.domElement.addEventListener('pointerdown', e => { if (state === 'idle' || inXR()) return; setMouse(e); const k = panelAt(null); if (k) { if (k.i >= 0) choose(k.p, k.i); return; } if (document.pointerLockElement || e.button === 2) trigger(null); else { drag = [e.clientX, e.clientY]; if (state === 'play') renderer.domElement.requestPointerLock?.()?.catch?.(() => { }); } });
@@ -233,7 +278,9 @@ function move(dx, dz) { walk(dx, dz); stepT += Math.hypot(dx, dz); if (stepT > .
 // ---------- الحلقة ----------
 const clock = new THREE.Clock(); let frame = 0, T = 0, fps = 72;
 function tick(dt) {
-  T += dt; if (dt > 0) fps += (1 / dt - fps) * .02; rig.updateMatrixWorld(true);
+  if (dt > 0) fps += (1 / dt - fps) * .02; updateBody(dt); rig.updateMatrixWorld(true); audio.level(state === 'play', voice.speaking);
+  if (state === 'pause') { readHead(); if (inXR()) pollXR(dt); voice.tick(false); return; }
+  T += dt;
   if (!inXR()) {
     player.crouch += ((keys.KeyC ? .65 : 0) - player.crouch) * Math.min(1, dt * 9); camera.position.set(0, player.eye - player.crouch, 0); camera.rotation.set(player.look.pitch, player.look.yaw, 0, 'YXZ'); camera.updateMatrixWorld(true);
   }
@@ -241,7 +288,7 @@ function tick(dt) {
   if (inXR()) pollXR(dt);
   else if (helm) { world.rhib.thr = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0); world.rhib.steer = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); }
   else if (!climb.on && state !== 'idle') { if (keys.KeyF && state === 'play' && canClimb()) { if (gear.kind) run?.climb?.('armed'); else startClimb(); } const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0); if (f || s) { const sp = (keys.ShiftLeft ? 3.4 : 1.8) * dt / Math.hypot(f, s), y = player.yaw; move((s * Math.cos(y) - f * Math.sin(y)) * sp, (-s * Math.sin(y) - f * Math.cos(y)) * sp); } }
-  updateClimb(dt); if (!climb.on) { const fy = world.floor(player.pos.x, player.pos.z, rig.position.y) ?? (world.walk ? rig.position.y : 0); rig.position.y += (fy - rig.position.y) * Math.min(1, dt * (rig.position.y - fy > .6 ? 3 : 12)); }
+  if (state === 'pause') return; updateClimb(dt); if (!climb.on) { const fy = world.floor(player.pos.x, player.pos.z, rig.position.y) ?? (world.walk ? rig.position.y : 0); rig.position.y += (fy - rig.position.y) * Math.min(1, dt * (rig.position.y - fy > .6 ? 3 : 12)); }
   if (world.kind === 'sea') audio.engine(aboard && state === 'play' ? Math.min(1, Math.abs(world.rhib.speed) / 13) : null); else if (audio.eng) audio.engine(null);
   audio.ear.x = player.pos.x; audio.ear.z = player.pos.z; audio.ear.yaw = player.yaw;
   gear.cool = Math.max(0, gear.cool - dt); if (gear.reloading) { gear.reloading -= dt; if (gear.reloading <= 0) { gear.reloading = 0; gear.ammo = 15; } }
@@ -250,7 +297,7 @@ function tick(dt) {
   belt.visible = inXR(); belt.position.set(player.head.x, rig.position.y + (player.head.y - rig.position.y) * .57, player.head.z); let by = player.yaw - belt.rotation.y; by = Math.atan2(Math.sin(by), Math.cos(by)); if (Math.abs(by) > .45) belt.rotation.y += by * Math.min(1, dt * 5);
   if (state === 'play') { score.tick(dt); for (const t of [...timers]) { t.t -= dt; if (t.t <= 0) { timers.splice(timers.indexOf(t), 1); if (t.g === gen) t.fn(); } } if (state === 'play') run?.update?.(dt); }
   { const v = Math.hypot(player.pos.x - (player.ox ?? player.pos.x), player.pos.z - (player.oz ?? player.pos.z)) / Math.max(dt, .001); player.speed = (player.speed || 0) + (Math.min(v, 4) - (player.speed || 0)) * Math.min(1, dt * 6); player.ox = player.pos.x; player.oz = player.pos.z; }
-  people.forEach(p => p.update(dt)); guide.update(T, dt, state === 'play' ? run?.guide?.() : null); voice.tick(speaking?.person && audio.hasArabic());
+  people.forEach(p => p.update(dt)); guide.update(T, dt, state === 'play' ? run?.guide?.() : null); voice.tick(audio.talking);
   for (let i = sparks.length; i--;) { const m = sparks[i], u = m.userData; u.t -= dt; u.v.y -= 9 * dt; m.position.addScaledVector(u.v, dt); m.scale.setScalar(Math.max(.01, u.t * 2)); if (u.t <= 0) { m.removeFromParent(); sparks.splice(i, 1); } }
   if (speaking) { if (performance.now() > speaking.until) { speaking = null; sub.mesh.visible = false; } else { if (speaking.person) speaking.person.headPos(tmp).y += .36; else tmp.set(player.head.x - Math.sin(player.yaw) * 2.4, player.head.y + (inXR() ? -.62 : .5), player.head.z - Math.cos(player.yaw) * 2.4); sub.mesh.position.copy(tmp); const d = Math.max(1, tmp.distanceTo(player.head)); sub.mesh.scale.setScalar(Math.min(2.2, d * .29)); sub.mesh.quaternion.setFromEuler(new THREE.Euler(0, player.yaw, 0)); } }
   if (hurtM.visible) { hurtM.material.opacity -= dt * .4; if (hurtM.material.opacity <= 0) hurtM.visible = false; }
@@ -266,7 +313,7 @@ $('env').onchange = () => { try { localStorage.setItem('le-sim-env', $('env').va
 const begin = () => { trainee = $('name').value.trim().slice(0, 60); try { localStorage.setItem('le-sim-name', trainee); } catch { /* تجاهل */ } audio.init(); $('home').hidden = true; };
 $('desk').onclick = () => { begin(); $('hint').hidden = false; mountCmd(); showMenu(); };
 $('vr').onclick = async () => {
-  begin(); try { const s = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); s.addEventListener('end', () => { clearScene(); draw(null); state = 'idle'; menu.mesh.visible = cmd.mesh.visible = false; rig.rotation.y = 0; $('env').value = world.kind; home(); $('home').hidden = false; }); renderer.xr.setFramebufferScaleFactor(+$('quality').value); await renderer.xr.setSession(s); s.updateTargetFrameRate?.(72)?.catch?.(() => { }); let n = 0; const go = () => { if (++n < 12) return s.requestAnimationFrame(go); showMenu(); }; s.requestAnimationFrame(go); }
+  begin(); try { const s = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); s.addEventListener('visibilitychange', () => { const h = s.visibilityState !== 'visible'; if (h) pause(false); audio.sleep(h); }); s.addEventListener('end', () => { audio.sleep(false); comfort.lift = 0; body.position.y = 0; clearScene(); draw(null); state = 'idle'; menu.mesh.visible = cmd.mesh.visible = false; rig.rotation.y = 0; $('env').value = world.kind; home(); $('home').hidden = false; }); renderer.xr.setFramebufferScaleFactor(+$('quality').value); await renderer.xr.setSession(s); s.updateTargetFrameRate?.(72)?.catch?.(() => { }); let n = 0; const go = () => { if (++n < 12) return s.requestAnimationFrame(go); askPosture(); }; s.requestAnimationFrame(go); }
   catch (e) { $('home').hidden = false; $('status').textContent = 'تعذر بدء جلسة الواقع الافتراضي: ' + e.message; }
 };
 $('csv').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCSV(history())], { type: 'text/csv;charset=utf-8' })); a.download = 'نتائج-التدريب.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
@@ -275,6 +322,6 @@ try { $('name').value = localStorage.getItem('le-sim-name') || ''; } catch { /* 
 const xrOK = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false);
 $('vr').disabled = !xrOK; $('desk').disabled = false;
 $('status').textContent = xrOK ? 'النظارة جاهزة.' : !isSecureContext ? 'يتطلب الواقع الافتراضي رابط https. افتح الرابط الظاهر في نافذة الخادم.' : 'لم تُكتشف نظارة هنا. افتح الرابط من متصفح Quest 3، أو جرّب على الشاشة.';
-if (local) window.__sim = { voice, brief, guide, setGuide, sub, scene, renderer, camera, rig, player, world, gear, hands, menu, cmd, tick, start, showMenu, setEnv, climb, get helm() { return helm; }, get aboard() { return aboard; }, draw, fire, trigger, choose, place, keys, THREE, force: v => forced = v, get state() { return state; }, get score() { return score; }, get people() { return people; }, get run() { return run; }, get last() { return lastResult; } };
+if (local) window.__sim = { voice, audio, comfort, body, recenter, setPosture, pause, resume, askPosture, showSettings, brief, guide, setGuide, sub, scene, renderer, camera, rig, player, world, gear, hands, menu, cmd, tick, start, showMenu, setEnv, climb, get helm() { return helm; }, get aboard() { return aboard; }, draw, fire, trigger, choose, place, keys, THREE, force: v => forced = v, get state() { return state; }, get score() { return score; }, get people() { return people; }, get run() { return run; }, get last() { return lastResult; } };
 document.body.dataset.ready = '1';
 const typed = $('name').value; offline(() => !$('home').hidden && document.activeElement !== $('name') && $('name').value === typed);

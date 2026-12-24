@@ -1,10 +1,10 @@
 // أصوات مولّدة برمجياً + نطق عربي إن توفر في المتصفح
-let ac, out, noise;
+let ac, top, out, noise, talk = null, lv = -1;
 const ear = { x: 0, z: 0, yaw: 0 };
 export const audio = {
   ear,
   init() {
-    if (ac) { ac.resume(); return; } const A = window.AudioContext; if (!A) return; ac = new A(); out = ac.createGain(); out.gain.value = .7; out.connect(ac.destination);
+    if (ac) { ac.resume(); return; } const A = window.AudioContext; if (!A) return; ac = new A(); top = ac.createGain(); top.gain.value = .7; top.connect(ac.destination); out = ac.createGain(); out.connect(top); // out: أصوات المشهد، top: الكلام والتنبيهات
     noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), lfo = ac.createOscillator(), lg = ac.createGain(); s.buffer = noise; s.loop = true; f.type = 'lowpass'; f.frequency.value = 230; g.gain.value = .09; lfo.frequency.value = .07; lg.gain.value = .035; lfo.connect(lg).connect(g.gain); s.connect(f).connect(g).connect(out); s.start(); lfo.start();
   },
@@ -13,15 +13,20 @@ export const audio = {
     if (pos) { const dx = pos.x - ear.x, dz = pos.z - ear.z, d = Math.hypot(dx, dz) || 1; vol /= 1 + d * .12; p.pan.value = Math.max(-1, Math.min(1, (dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d)) * .8; }
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); s.connect(f).connect(g).connect(p).connect(out); s.start(t, Math.random()); s.stop(t + dur);
   },
-  tone(f, dur, vol = .15, at = 0, type = 'sine', to = f) { if (!ac) return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur); },
+  tone(f, dur, vol = .15, at = 0, type = 'sine', to = f) { if (!ac) return; const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); o.connect(g).connect(top); o.start(t); o.stop(t + dur); },
+  // أصوات المشهد: تسكت في القوائم والإيقاف المؤقت، وتنخفض أثناء الكلام
+  level(live, speech) { const v = !live ? 0 : speech || talk ? .5 : 1; if (!ac || v === lv) return; lv = v; out.gain.setTargetAtTime(v, ac.currentTime, .12); },
+  sleep(on) { if (ac) on ? ac.suspend() : ac.resume(); },
+  get talking() { return !!talk; }, stopTalk() { talk?.stop(); talk = null; },
+  // كلام شخصية من موضعها في المشهد
+  say(buf, pos) { audio.stopTalk(); const s = audio.clip(buf, () => { if (talk === s) talk = null; }, pos); talk = s; },
   decode(b) { return ac ? ac.decodeAudioData(b) : Promise.resolve(null); },
   // مقطع صوتي مع تجاوز الصمت في طرفيه
-  clip(buf, end) {
+  clip(buf, end, pos) {
     if (!ac) return null; if (!buf.cut) { const d = buf.getChannelData(0); let a = 0, b = d.length - 1; while (a < b && Math.abs(d[a]) < .012) a++; while (b > a && Math.abs(d[b]) < .012) b--; buf.cut = [Math.max(0, a / buf.sampleRate - .03), (b - a) / buf.sampleRate + .16]; }
-    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = 1.25; s.connect(g).connect(out); s.onended = end; s.start(0, ...buf.cut); return { stop() { s.onended = null; g.gain.setTargetAtTime(0, ac.currentTime, .03); s.stop(ac.currentTime + .15); } };
+    const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = 1.25; if (pos) { const p = ac.createStereoPanner(), dx = pos.x - ear.x, dz = pos.z - ear.z, d = Math.hypot(dx, dz) || 1; g.gain.value = Math.max(.55, 1.5 / (1 + d * .05)); p.pan.value = (dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d * .7; s.connect(g).connect(p).connect(top); } else s.connect(g).connect(top); s.onended = end; s.start(0, ...buf.cut); return { stop() { s.onended = null; g.gain.setTargetAtTime(0, ac.currentTime, .03); s.stop(ac.currentTime + .15); } };
   },
-  hasArabic() { return !!window.speechSynthesis?.getVoices().some(v => v.lang?.startsWith('ar')); },
-  shot(pos) { audio.burst({ dur: .16, freq: 7000, vol: 1, pos }); audio.burst({ dur: .7, freq: 900, vol: .55, pos }); audio.burst({ dur: 1.4, freq: 420, vol: .2, at: .12, pos }); audio.tone(150, .16, pos ? .25 : .6, 0, 'sine', 45); },
+    shot(pos) { audio.burst({ dur: .16, freq: 7000, vol: 1, pos }); audio.burst({ dur: .7, freq: 900, vol: .55, pos }); audio.burst({ dur: 1.4, freq: 420, vol: .2, at: .12, pos }); audio.tone(150, .16, pos ? .25 : .6, 0, 'sine', 45); },
   taser() { for (let i = 0; i < 22; i++) audio.burst({ dur: .03, freq: 5200, type: 'highpass', vol: .25, at: i * .055 }); audio.burst({ dur: .08, freq: 3000, vol: .6 }); },
   click() { audio.burst({ dur: .03, freq: 4200, type: 'highpass', vol: .25 }); }, dry() { audio.burst({ dur: .02, freq: 3000, type: 'highpass', vol: .3 }); },
   reload() { audio.click(); audio.burst({ dur: .05, freq: 2400, vol: .4, at: .28 }); audio.burst({ dur: .05, freq: 3200, vol: .4, at: .5 }); },
@@ -34,7 +39,4 @@ export const audio = {
   },
   siren() { for (let i = 0; i < 3; i++) { audio.tone(560, .5, .11, i, 'triangle', 1150); audio.tone(1150, .5, .11, i + .5, 'triangle', 560); } }, horn() { audio.tone(138, 1.3, .22, 0, 'sawtooth'); audio.tone(174, 1.3, .15, 0, 'sawtooth'); },
   splash() { audio.burst({ dur: .5, freq: 1600, vol: .4 }); audio.burst({ dur: .9, freq: 700, vol: .2, at: .1 }); },
-  speak(text, mood) {
-    const s = window.speechSynthesis; if (!s) return; try { const v = s.getVoices().find(v => v.lang?.startsWith('ar')); if (!v) return; s.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = mood === 'angry' ? 1.2 : 1; u.pitch = mood === 'angry' ? 1.12 : .95; s.speak(u); } catch { /* النطق اختياري */ }
-  },
 };

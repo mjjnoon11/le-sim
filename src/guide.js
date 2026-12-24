@@ -21,6 +21,9 @@ function icon(x, k, cx, cy, r) {
   else if (k === 'aid') { L([0, -.7], [0, .7]); L([-.7, 0], [.7, 0]); }
   else if (k === 'aim') { A(0, 0, .55); for (const [a, b] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) L([a * .35, b * .35], [a * .9, b * .9]); }
   else if (k === 'radio') { L([-.35, -.35], [.4, -.35], [.4, .85], [-.35, .85], [-.35, -.35]); L([-.2, -.35], [-.2, -.9]); L([-.1, 0], [.18, 0]); }
+  else if (k === 'right') { L([-.6, .85], [-.6, -.1], [.7, -.1]); L([.25, -.6], [.75, -.1], [.25, .4]); }
+  else if (k === 'left') { L([.6, .85], [.6, -.1], [-.7, -.1]); L([-.25, -.6], [-.75, -.1], [-.25, .4]); }
+  else if (k === 'back') { L([.6, .85], [.6, -.35], [.35, -.65], [-.25, -.65], [-.5, -.35], [-.5, .75]); L([-.95, .3], [-.5, .8], [-.05, .3]); }
   else L([-.6, .05], [-.15, .5], [.65, -.45]);
   x.restore();
 }
@@ -48,7 +51,7 @@ function solidShape(pts, depth, bevel) {
 const basic = o => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false, ...o });
 const glsl = (uniforms, frag, o = {}) => new THREE.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, vertexShader: 'varying vec2 q; void main(){ q=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `varying vec2 q; ${frag}`, ...o });
 
-export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onStep }) {
+export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onStep, onCourse }) {
   const root = new THREE.Group(); root.name = 'guide'; scene.add(root); root.visible = false;
   // الأسهم المجسمة على المسار (الرأس باتجاه -Z)
   const MAX = 48, chev = new THREE.InstancedMesh(solidShape([[0, .3], [.3, -.02], [.3, -.24], [0, .07], [-.3, -.24], [-.3, -.02]], .035, .012), basic(), MAX); chev.frustumCulled = false; chev.renderOrder = 4; root.add(chev);
@@ -67,6 +70,17 @@ export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onSt
   const hud = new THREE.Group(); rig.add(hud); hud.visible = false; const cc = document.createElement('canvas'); cc.width = 1024; cc.height = 250; const cx = cc.getContext('2d'), ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 4;
   const card = new THREE.Mesh(new THREE.PlaneGeometry(.8, .8 * 250 / 1024), new THREE.MeshBasicMaterial({ map: ct, transparent: true, toneMapped: false, fog: false, depthTest: false })); card.renderOrder = 13; hud.add(card);
   const dial = new THREE.Group(), arrowM = basic({ transparent: true }), arrow = new THREE.Mesh(solidShape([[0, .075], [.06, -.005], [.024, -.005], [.024, -.07], [-.024, -.07], [-.024, -.005], [-.06, -.005]], .018, .005), arrowM); dial.rotation.x = .95; dial.position.y = -.19; arrow.renderOrder = 14; dial.add(arrow); hud.add(dial); arrow.onBeforeRender = r => { r.state.buffers.depth.setMask(true); r.clearDepth(); };
+  // لافتة تصحيح المسار: انعطف يميناً / يساراً / ارجع
+  const SIGN = { right: 'انعطف يميناً', left: 'انعطف يساراً', back: 'استدر وارجع' }, sign = new Plate(); sign.mesh.renderOrder = 14; sign.mesh.position.set(0, -.36, 0); hud.add(sign.mesh);
+  const cs = { x: 0, z: 0, vx: 0, vz: 0, off: null, t: 0, ok: 0, at: -99, said: false };
+  function course(g, T, dt, far, d, lite) {
+    const sea = g.kind === 'boat', p = player.pos, r = world().rhib; if (sea) { cs.vx = -Math.sin(r.yaw) * r.speed; cs.vz = -Math.cos(r.yaw) * r.speed; } else if (dt > 0) { const k = Math.min(1, dt * 5); cs.vx += ((p.x - cs.x) / dt - cs.vx) * k; cs.vz += ((p.z - cs.z) / dt - cs.vz) * k; } cs.x = p.x; cs.z = p.z;
+    const sp = Math.hypot(cs.vx, cs.vz), use = far && g.color !== 'danger' && d > (sea ? 14 : (g.r ?? .6) + .9) && (sea || (!lite && rib.visible)); if (!use) { cs.t = 0; cs.off = null; cs.said = false; return; }
+    at.set(g.to.x, 0, g.to.z); if (rib.visible) sample(Math.max(0, len - Math.min(len * .5, sea ? 40 : 1.6)), at); const aim = Math.atan2(p.x - at.x, p.z - at.z), a = wrap(aim - Math.atan2(-cs.vx, -cs.vz)), look = wrap(aim - player.yaw), b = sea ? a : look;
+    const wrong = sp > (sea ? 1.5 : .45) && Math.abs(a) > (sea ? 1.15 : 1.9) && (sea || Math.abs(look) > .6), good = sp > .3 ? Math.abs(a) < .8 : !sea && Math.abs(look) < .5;
+    cs.t = wrong ? cs.t + dt : Math.max(0, cs.t - dt * 2); if (cs.t > (sea ? 3 : 1.5) || (cs.off && !good)) { cs.off = Math.abs(b) > 2.3 ? 'back' : b > 0 ? 'left' : 'right'; cs.ok = 0; if (T - cs.at > 12) { cs.at = T; cs.said = true; onCourse?.(cs.off); } }
+    else if (cs.off && (cs.ok += dt) > .7) { cs.off = null; cs.t = 0; if (cs.said) onCourse?.('ok'); cs.said = false; }
+  }
   function drawCard(g, full) {
     const x = cx, W = 1024, col = css(COLORS[g.color || 'go']), H = full ? 240 : 128; x.clearRect(0, 0, W, 250); x.direction = 'rtl'; x.textBaseline = 'middle'; x.font = `700 ${full ? 52 : 44}px ${FONT}`; const cw = full ? W - 12 : Math.min(W - 12, x.measureText(g.title).width + 330), X = (W - cw) / 2, y0 = 250 - H - 4;
     x.fillStyle = 'rgba(9,15,21,.9)'; x.beginPath(); x.roundRect(X, y0, cw, H, 30); x.fill(); x.strokeStyle = col; x.lineWidth = 4; x.stroke(); const s = full ? 150 : 92, ix = X + cw - s / 2 - 20, iy = y0 + (full ? 96 : H / 2);
@@ -102,7 +116,7 @@ export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onSt
   }
   function drawPath(g, T, on) {
     chev.visible = rib.visible = on; if (!on) return; const k = route(g, T), n = Math.min(NP, pts.length); dist = [0]; for (let i = 1; i < n; i++) dist[i] = dist[i - 1] + pts[i].distanceTo(pts[i - 1]); len = dist[n - 1]; if (n < 2 || len < .5 * k) { chev.visible = rib.visible = false; return; }
-    const col = COLORS[g.color || 'go'], hw = .37 * k * (k > 1 ? .8 : 1); ribU.col.value.set(col); ribU.L.value = len; ribU.k.value = k; ribU.t.value = T;
+    const col = COLORS[cs.off ? 'warn' : g.color || 'go'], hw = .37 * k * (k > 1 ? .8 : 1); ribU.col.value.set(col); ribU.L.value = len; ribU.k.value = k; ribU.t.value = T;
     for (let i = 0; i < n; i++) { tan.subVectors(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize(); side.crossVectors(tan, normal || UP).normalize().multiplyScalar(hw); const p = pts[i]; pos.set([p.x - side.x, p.y - side.y, p.z - side.z, p.x + side.x, p.y + side.y, p.z + side.z], i * 6); const e = 1 - dist[i] / len; uv.set([-1, e, 1, e], i * 4); }
     ribG.attributes.position.needsUpdate = ribG.attributes.uv.needsUpdate = true; ribG.setDrawRange(0, (n - 1) * 6);
     const sp = Math.max(.85 * k, len / (MAX - 1)), off = (T * (k > 1 ? 7 : .9)) % sp; let c = 0; for (let i = 1; i <= MAX && c < MAX; i++) { const e = i * sp - off; if (e > len) break; const z = sm(.35 * k, 1.1 * k, len - e) * sm(0, .5 * k, e); if (z < .02) continue; sample(e, at); nor.copy(normal || UP); side.crossVectors(tan, nor).normalize(); nor.crossVectors(side, tan).normalize(); tmp.copy(tan).negate(); M.makeBasis(side, nor, tmp).scale(S3.setScalar(z * k * (k > 1 ? .8 : 1))); at.addScaledVector(nor, .05 * k); M.setPosition(at); chev.setMatrixAt(c++, M); } chev.count = c; chev.instanceMatrix.needsUpdate = true; chev.material.color.set(col);
@@ -117,15 +131,16 @@ export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onSt
     });
   }
   let key = '', shownAt = 0, full = false, cyaw = 0, moving = false, aYaw = 0, aDir = 0, frame = 0, lastN = 0; const loc = V(), dir = V(), api = {
-    level: 2, root, hud, arrowDir: () => dial.visible && beacon.visible ? aDir : null, get state() { return { path: pts.length, len, cardFull: full, chevrons: chev.count, plan: P }; }, plan, free,
+    level: 2, root, hud, arrowDir: () => dial.visible && beacon.visible ? aDir : null, get off() { return cs.off; }, get state() { return { path: pts.length, len, cardFull: full, chevrons: chev.count, plan: P }; }, plan, free,
     // أقرب نقطة تراجع سالكة بعيداً عن التهديد
     retreat(from, d = 4) { const p = player.pos, a0 = Math.atan2(p.x - from.x, p.z - from.z); let best = null, bl = 0; for (const k of [0, .5, -.5, 1, -1, 1.6, -1.6]) { const a = a0 + k; let l = 0; while (l < d && free(p.x + Math.sin(a) * (l + .3), p.z + Math.cos(a) * (l + .3), .35)) l += .3; if (l > bl + .4) { bl = l; best = { x: p.x + Math.sin(a) * l, z: p.z + Math.cos(a) * l }; } } return best || { x: p.x, z: p.z }; },
-    reset() { key = ''; P = null; lastN = 0; cyaw = player.yaw - rig.rotation.y; },
+    reset() { cs.off = null; cs.t = 0; cs.said = false; cs.x = player.pos.x; cs.z = player.pos.z; cs.vx = cs.vz = 0; key = ''; P = null; lastN = 0; cyaw = player.yaw - rig.rotation.y; },
     update(T, dt, g) {
       const on = !!g && api.level > 0; root.visible = hud.visible = on; if (!on) return; frame++; const lite = api.level === 1, col = COLORS[g.color || 'go'], k = g.title + g.n; ringU.t.value = T;
-      if (k !== key) { key = k; shownAt = T; full = !lite; drawCard(g, full); onStep?.(g, g.n > lastN); lastN = g.n; } else if (full && T - shownAt > 9) { full = false; drawCard(g, false); }
+      if (k !== key) { cs.off = null; cs.t = 0; key = k; shownAt = T; full = !lite; drawCard(g, full); onStep?.(g, g.n > lastN); lastN = g.n; } else if (full && T - shownAt > 9) { full = false; drawCard(g, false); }
       const to = g.to || g.look, moves = g.to && g.kind !== 'line', d = to ? Math.hypot(to.x - player.pos.x, to.z - player.pos.z) : 0, far = moves && d > (g.r ?? .6);
       drawPath(g, T, !lite && (far || g.kind === 'line'));
+      course(g, T, dt, far, d, lite); sign.mesh.visible = !!cs.off; if (cs.off) { sign.set(SIGN[cs.off], cs.off, COLORS.warn, null); sign.mesh.scale.setScalar(.62 + Math.sin(T * 7) * .015); }
       const sea = g.kind === 'boat', bk = sea ? 4.5 : 1; beacon.visible = !!moves && (far || !sea); if (beacon.visible) { const y = sea ? world().waveY(to.x, to.z) + .3 : g.y ?? world().floor(to.x, to.z, feet()) ?? feet(); beacon.position.set(to.x, y, to.z); beacon.scale.setScalar(bk); ringU.col.value.set(col); pinM.color.set(col); ghostM.color.set(col); pin.position.y = 1.75 + Math.sin(T * 2.6) * .07; pin.rotation.y = T * 1.5; }
       label.mesh.visible = beacon.visible && d > 1.1; if (label.mesh.visible) { label.set(g.label || g.title, g.icon, col, d < 10 && !sea ? Math.max(1, Math.round(d)) : Math.round(d)); const w = Math.max(.62, d * .2); label.mesh.position.set(to.x, beacon.position.y + 2.15 * bk + w * .14, to.z); label.mesh.scale.setScalar(w); label.mesh.quaternion.setFromRotationMatrix(camera.matrixWorld); }
       if (g.kind === 'line' && g.label) { const e = g.line[g.line.length - 1], q = Math.hypot(e.x - player.pos.x, e.z - player.pos.z); label.mesh.visible = true; label.set(g.label, g.icon, col, null); label.mesh.position.set(e.x, Math.min(e.y, player.head.y + .75), e.z); label.mesh.scale.setScalar(Math.max(.5, q * .45)); label.mesh.quaternion.setFromRotationMatrix(camera.matrixWorld); }
@@ -135,7 +150,7 @@ export function makeGuide({ scene, rig, camera, player, world, blocked, xr, onSt
       else { if (hud.parent !== camera) camera.add(hud); cyaw = ly; hud.position.set(0, .51, -1); hud.rotation.set(0, 0, 0); hud.scale.setScalar(Math.min(1, camera.aspect * .85)); }
       const pop = T - shownAt; card.scale.setScalar(pop < .35 ? .85 + .15 * sm(0, .35, pop) : 1); card.material.opacity = Math.min(1, pop * 5);
       // السهم التوجيهي: يشير إلى أول منعطف قريب لا إلى الهدف خلف الجدار
-      dial.visible = !!to && (far || !!g.look); if (dial.visible) { dir.set(to.x, 0, to.z); if (far && !lite && rib.visible) sample(Math.max(0, len - (sea ? 14 : 1.6)), dir); const cw = player.yaw + (xr() ? wrap(cyaw - ly) : 0), a = (aDir = Math.atan2(-(dir.x - player.pos.x), -(dir.z - player.pos.z))) - cw; aYaw += wrap(a - aYaw) * Math.min(1, dt * 9); arrow.rotation.y = aYaw; const off = Math.abs(wrap(a)); arrowM.color.set(col); arrow.scale.setScalar(off > .6 ? 1.25 + Math.sin(T * 7) * .15 : .95); if (g.look && !g.to) dial.visible = off > .45; }
+      dial.visible = !!to && (far || !!g.look); if (dial.visible) { dir.set(to.x, 0, to.z); if (far && !lite && rib.visible) sample(Math.max(0, len - (sea ? 14 : 1.6)), dir); const cw = player.yaw + (xr() ? wrap(cyaw - ly) : 0), a = (aDir = Math.atan2(-(dir.x - player.pos.x), -(dir.z - player.pos.z))) - cw; aYaw += wrap(a - aYaw) * Math.min(1, dt * 9); arrow.rotation.y = aYaw; const off = Math.abs(wrap(a)); arrowM.color.set(cs.off ? COLORS.warn : col); arrow.scale.setScalar(off > .6 ? 1.25 + Math.sin(T * 7) * .15 : .95); if (g.look && !g.to) dial.visible = off > .45; }
     },
   };
   return api;

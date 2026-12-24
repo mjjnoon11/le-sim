@@ -1,6 +1,6 @@
-// صوت التعليمات: ملفات عربية جاهزة، مع نطق المتصفح بديلاً إن غاب الملف
+// صوت التعليمات وكلام الشخصيات: تسجيلات عربية بأصوات بشرية
 import { audio } from './audio.js';
-let map = {}, cur = null, queue = [], pending = null, token = 0, loaded = null; const cache = new Map(), last = new Map();
+let map = {}, cur = null, queue = [], pending = null, token = 0, said = 0, loaded = null; const cache = new Map(), last = new Map();
 export const voice = {
   on: true, missing: new Set(), log: [], get playing() { return cur?.key || null; }, get queued() { return queue.length; },
   load() { return loaded ||= fetch('voice/index.json').then(r => r.ok ? r.json() : {}).then(j => { map = j; }).catch(() => { loaded = null; }); },
@@ -11,9 +11,12 @@ export const voice = {
   play(keys) { voice.stop(); if (!voice.on) return; queue = [...keys]; next(); },
   // تعليمة أثناء التمرين: العاجلة تقاطع، والعادية تنتظر انتهاء كلام الشخصية
   step(key, urgent) { if (!voice.on) return; const now = performance.now(); if (now - (last.get(key) ?? -1e9) < (urgent ? 7000 : 15000)) { pending = null; return; } pending = { key, urgent, at: now }; },
+  // كلام شخصية: يعيد مدته بالثواني، أو صفراً إن لم يوجد تسجيل
+  line(text, pos) { const k = 'say:' + text; if (!map[k]) { if (/[ء-ي]/.test(text)) voice.missing.add(k); return 0; } voice.stop(); const t = ++said; voice.get(k).then(b => { if (b && t === said) audio.say(b, pos); }); voice.log.push(k); return map[k][1]; },
+  get speaking() { return !!cur; }, again() { last.clear(); said++; },
   drop() { pending = null; },
-  tick(busy) { if (!pending) return; if (!pending.urgent && busy) return; const p = pending; pending = null; if (!p.urgent && performance.now() - p.at > 9000) return; voice.stop(); last.set(p.key, performance.now()); queue = [p.key]; next(); },
-  reset() { last.clear(); voice.stop(); },
+  tick(busy) { if (!pending) return; if (!pending.urgent && busy) return; const p = pending; pending = null; if (p.urgent) audio.stopTalk(); if (!p.urgent && performance.now() - p.at > 9000) return; voice.stop(); last.set(p.key, performance.now()); queue = [p.key]; next(); },
+  reset() { last.clear(); said++; voice.stop(); audio.stopTalk(); },
 };
 async function next() {
   const k = queue.shift(); if (!k) { cur = null; return; } const t = token; cur = { key: k }; await voice.load(); const buf = await voice.get(k); if (t !== token) return;

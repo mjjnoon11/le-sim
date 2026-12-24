@@ -3,7 +3,7 @@ Usage: python tools/split-voice.py <folder with 1.mp3, 2.mp3 ... and cuts.json>
 cuts.json: [[first_line, [cut seconds between consecutive lines]], ...], one entry per recording."""
 import json, sys, pathlib
 src = pathlib.Path(sys.argv[1]); out = pathlib.Path(__file__).resolve().parent.parent / 'voice'
-keys = list(json.loads((out / 'lines.json').read_text('utf-8'))); index = {}
+keys = list(json.loads((out / 'lines.json').read_text('utf-8'))); f = out / 'index.json'; index = json.loads(f.read_text('utf-8')) if f.exists() else {}   # التسجيلات الجديدة تُضاف إلى الموجودة
 BR = [0,32,40,48,56,64,80,96,112,128,160,192,224,256,320]; SR = [44100,48000,32000]
 def frames(b):
     i = 0
