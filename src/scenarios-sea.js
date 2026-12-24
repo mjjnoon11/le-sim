@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { DECK, RDECK, seaSign } from './sea.js';
 import { PICK, DRAW } from './scenarios.js';
 
-const pick = (ctx, list) => ctx.variant ?? list[Math.floor(Math.random() * list.length)];
-const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-const LAMP = 0xf0631c, HELM = ['القيادة بالعصا اليسرى', 'القيادة بـ W A S D'], xz = o => ({ x: o.x, z: o.z }), pt = ([x, z]) => ({ x, z });
-const seat = (w, p, o, lx, lz, ry, dy = 0) => { const [x, z] = w.toWorld(o, lx, lz); p.root.position.set(x, o.y + (o.deck ?? RDECK) + dy, z); p.root.rotation.y = o.yaw + ry; };
+export const pick = (ctx, list) => ctx.variant ?? list[Math.floor(Math.random() * list.length)];
+export const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+export const LAMP = 0xf0631c, HELM = ['القيادة بالعصا اليسرى', 'القيادة بـ W A S D'], xz = o => ({ x: o.x, z: o.z }), pt = ([x, z]) => ({ x, z });
+export const seat = (w, p, o, lx, lz, ry, dy = 0) => { const [x, z] = w.toWorld(o, lx, lz); p.root.position.set(x, o.y + (o.deck ?? RDECK) + dy, z); p.root.rotation.y = o.yaw + ry; };
 // حركة بتسارع وتباطؤ طبيعيين حتى نقطة الوصول
-const goto = (p, x, z, dt, sp = 1.2, look = null) => { const o = p.root.position, dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), want = d < .07 ? 0 : Math.min(sp, .35 + d * 2.6), v = p.v = (p.v || 0) + Math.max(-9 * dt, Math.min(4.5 * dt, want - (p.v || 0))); if (d < .07) { p.walk = p.v = 0; return true; } p.walk = v; const s = Math.min(d, v * dt); o.x += dx / d * s; o.z += dz / d * s; p.face(look || { x, z }, dt, look ? 6 : 7); return false; };
+export const goto = (p, x, z, dt, sp = 1.2, look = null) => { const o = p.root.position, dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), want = d < .07 ? 0 : Math.min(sp, .35 + d * 2.6), v = p.v = (p.v || 0) + Math.max(-9 * dt, Math.min(4.5 * dt, want - (p.v || 0))); if (d < .07) { p.walk = p.v = 0; return true; } p.walk = v; const s = Math.min(d, v * dt); o.x += dx / d * s; o.z += dz / d * s; p.face(look || { x, z }, dt, look ? 6 : 7); return false; };
 const marker = () => { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: .85, fog: false }); const c = new THREE.Mesh(new THREE.ConeGeometry(.5, 1.1, 4), m); c.rotation.x = Math.PI; g.add(c); g.userData.m = m; return g; };
-const bearing = (r, x, z) => { const d = Math.round(-wrap(Math.atan2(-(x - r.x), -(z - r.z)) - r.yaw) * 180 / Math.PI), a = Math.abs(d); return a < 8 ? 'أمامك' : a > 150 ? 'خلفك' : `${a}° ${d > 0 ? 'يمين' : 'يسار'}`; };
+export const bearing = (r, x, z) => { const d = Math.round(-wrap(Math.atan2(-(x - r.x), -(z - r.z)) - r.yaw) * 180 / Math.PI), a = Math.abs(d); return a < 8 ? 'أمامك' : a > 150 ? 'خلفك' : `${a}° ${d > 0 ? 'يمين' : 'يسار'}`; };
 
 // ===== 1) اعتراض زورق =====
 const intercept = {
@@ -106,7 +106,7 @@ const boarding = {
     return {
       guide() {
         const of = 6, k = Object.keys(done).length, up = { of, kind: 'line', line: LAD, normal: OUT, icon: 'climb', color: 'safe', look: w.ladder }; if (phase === 'end') return null;
-        if (phase === 'pre') return k < 3 ? { n: 1, of, icon: 'check', title: `أكمل فحوص السلامة (${k} من 3)`, say: 'أكمل فحوص السلامة', hint: PICK, look: w.ladder } : { ...up, n: 2, title: 'أمسك السلم وتسلق', text: 'عند ارتفاع الموجة', hint: ['زر القبضة على الدرجات', 'استمر بالضغط على F'], label: 'اصعد من هنا' };
+        if (phase === 'pre') return k < 3 ? { n: 1, of, icon: 'check', title: `أكمل فحوص السلامة (${k} من 3)`, say: 'أكمل فحوص السلامة', hint: PICK, look: w.ladder } : { ...up, n: 2, title: 'أمسك السلم وتسلق', text: 'عند ارتفاع الموجة', hint: ['A للصعود السهل، أو القبضة على الدرجات', 'استمر بالضغط على F'], label: 'اصعد من هنا' };
         if (phase === 'climb') return { ...up, n: 3, title: 'يد بعد يد حتى السطح', text: 'لا تفلت اليدين معاً' };
         const c = cap.root.position; if (docsT) return { n: 6, of, icon: 'check', title: 'اطلب وثائق السفينة', hint: PICK, look: c }; if (muster) return { n: 5, of, icon: 'eye', title: 'راقب التجمع وعُدّ الأفراد', text: 'قارن العدد بما قاله القبطان', look: { x: -.3, z: 7.9 }, zones: [{ x: -.3, z: 7.9, hx: 3.1, hz: .5, color: 'safe', label: 'نقطة التجمع' }] };
         return flat(ctx.player.pos, c) > 2.7 ? { n: 4, of, icon: 'walk', title: 'توجه إلى القبطان وعرّف بنفسك', hint: PICK, to: { x: c.x + .5, z: c.z - 1.5 }, label: 'القبطان' } : { n: 4, of, icon: 'talk', title: 'عرّف بنفسك وسيطر بهدوء', hint: PICK, look: c };
@@ -115,7 +115,7 @@ const boarding = {
       climb(e) {
         if (e === 'armed') S.bad('safety', 25, 'حاول التسلق والسلاح في يده');
         if (e === 'start' && phase === 'pre') { phase = 'climb'; ctx.options([]); for (const [k, t] of [['gear', 'صعد دون فحص معدات السلامة'], ['radio', 'صعد دون فحص الاتصال'], ['ladder', 'صعد دون فحص السلم']]) if (!done[k]) S.bad(k === 'radio' ? 'proc' : 'safety', 15, t); if (R.y > -.02) S.good('أمسك السلم عند ارتفاع الموجة'); else S.bad('safety', 5, 'أمسك السلم أثناء هبوط الموجة'); ctx.objective('يد بعد يد. لا تفلت اليدين معاً. لا تنظر إلى الأسفل.'); }
-        if (e === 'three') S.good('حافظ على ثلاث نقاط تلامس'); if (e === 'slip') { ctx.audio.bad(); S.bad('safety', 25, 'أفلت اليدين أثناء التسلق'); phase = 'climb'; } if (e === 'top') { S.reaction = null; S.good('وصل إلى السطح بأمان'); hello(); }
+        if (e === 'three') S.good('حافظ على ثلاث نقاط تلامس'); if (e === 'slip') { ctx.audio.bad(); S.bad('safety', 25, 'أفلت اليدين أثناء التسلق'); phase = 'climb'; } if (e === 'top' && phase === 'climb') { S.reaction = null; S.good('وصل إلى السطح بأمان'); hello(); }
       },
       update(dt) {
         if (phase === 'pre' || phase === 'climb') { const q = Math.max(-1, Math.min(1, R.y / .12)); ctx.status(phase === 'pre' ? `حركة الزورق: ${q > .15 ? '▲ مرتفع، الوقت مناسب' : '▼ منخفض، انتظر'}` : ''); if (S.t > 200) { S.bad('proc', 40, 'لم يصعد في الوقت المتاح'); phase = 'end'; ctx.finish(); } } else ctx.status('');
@@ -252,12 +252,12 @@ const seen = (a, b) => !BOX.some(([x1, x2, z1, z2, h]) => { let lo = 0, hi = 1; 
 const path = (a, b, r = .3) => { const n = Math.ceil(flat(a, b) / .15); for (let i = 1; i <= n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n; if (BOX.some(([x1, x2, z1, z2]) => x > x1 - r && x < x2 + r && z > z1 - r && z < z2 + r)) return false; } return true; };
 const N = [[3, -.6], [0, -.6], [-3, -.6], [3, 7.6], [0, 7.6], [-3, 7.6], [4.05, -5], [4, -7.1], [2.9, -7.2], [0, -8.05], [-2.9, -8.1], [-3.2, -4], [-2.14, 9.2], [-2.14, 10.9], [-2.4, 12.6], [3.1, 3], [-3, 3]].map(([x, z]) => ({ x, z }));
 let LINK = null; const links = () => LINK ||= N.map((a, i) => N.map((b, j) => i !== j && path(a, b) ? flat(a, b) : 0));
-const route = (from, to) => { if (path(from, to, .24)) return [to]; const L = links(), D = N.map(n => path(from, n, .2) ? flat(from, n) : 1e9), prev = N.map(() => -1), done = new Set(); if (Math.min(...D) > 1e8) { let k = 0; N.forEach((n, i) => { if (flat(from, n) < flat(from, N[k])) k = i; }); D[k] = 0; } for (;;) { let k = -1; D.forEach((d, i) => { if (!done.has(i) && d < 1e8 && (k < 0 || d < D[k])) k = i; }); if (k < 0) return [to]; done.add(k); if (path(N[k], to, .2)) { const o = [to]; for (let i = k; i >= 0; i = prev[i]) o.unshift(N[i]); return o; } L[k].forEach((w, j) => { if (w && D[k] + w < D[j]) { D[j] = D[k] + w; prev[j] = k; } }); } };
+export const route = (from, to) => { if (path(from, to, .24)) return [to]; const L = links(), D = N.map(n => path(from, n, .2) ? flat(from, n) : 1e9), prev = N.map(() => -1), done = new Set(); if (Math.min(...D) > 1e8) { let k = 0; N.forEach((n, i) => { if (flat(from, n) < flat(from, N[k])) k = i; }); D[k] = 0; } for (;;) { let k = -1; D.forEach((d, i) => { if (!done.has(i) && d < 1e8 && (k < 0 || d < D[k])) k = i; }); if (k < 0) return [to]; done.add(k); if (path(N[k], to, .2)) { const o = [to]; for (let i = k; i >= 0; i = prev[i]) o.unshift(N[i]); return o; } L[k].forEach((w, j) => { if (w && D[k] + w < D[j]) { D[j] = D[k] + w; prev[j] = k; } }); } };
 // سواتر: مكان الاحتماء ونقطة الإطلال (نفس المكان = الوقوف من خلف ساتر منخفض)
 const COVERS = [{ c: [.75, -.6], p: [2, -.75] }, { c: [-.75, -.6], p: [-2, -.75] }, { c: [2.95, -7.05], p: [2.95, -7.05], up: 1 }, { c: [.7, 7.1], p: [2, 7.2] }, { c: [-.7, 7.1], p: [-2, 7.2] }, { c: [1.6, -8.15], p: [3.1, -8.4] }, { c: [-3.15, 10.75], p: [-2.2, 10.7] }];
 
-const assault = {
-  id: 'sea-assault', name: 'اقتحام السفينة', desc: 'مسلحون يحتمون ويتحركون ويطلّون، ورهينة على المتن. استخدم الساتر وميّز من يستسلم', start: [4.05, 3.4, 0],
+export const assault = {
+  id: 'sea-assault', name: 'اقتحام سطح السفينة', desc: 'مسلحون يحتمون ويتحركون ويطلّون، ورهينة على المتن. استخدم الساتر وميّز من يستسلم', start: [4.05, 3.4, 0],
   prep(w) { w.setMode('ship'); w.moor(6.72, 3.9, 0); w.rhib.hold = true; },
   start_(ctx) {
     const S = ctx.score, v = ctx.setVariant(pick(ctx, ['fight', 'mixed', 'yield'])), P = ctx.player, rnd = (a, b) => a + Math.random() * (b - a);

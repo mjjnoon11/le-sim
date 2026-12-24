@@ -2,9 +2,12 @@
 import * as THREE from 'three';
 import { Bucket, makeMaterials } from './env.js';
 import * as T from './textures.js';
+import { makeRopeLadder } from './rope.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const DECK = 3, RDECK = .5;
+// موضع الدفة وذراع السرعة بالنسبة للزورق (على سطحه)، وموقف القائد خلفهما مباشرة
+export const HELM = { y: RDECK + 1, z: -.44, stand: .02 }, LEVER = { x: .33, y: RDECK + 1.19, z: -.6 };
 // [اتجاه س، اتجاه ع، عدد موجي، تردد، سعة] — نفس القيم في المعالج وفي المظلِّل
 const WAVES = [[.8, .6, .22, 1.25, .13], [-.35, .94, .41, 1.8, .07], [.97, -.24, .67, 2.3, .035], [-.7, -.71, 1.15, 3.1, .015]];
 
@@ -52,9 +55,8 @@ function buildShip(mats) {
     const gap = s > 0 && z < 4.2 && z > 1.6; b.cyl('metal', .025, .025, 1.1, s * x, DECK + .55, z, 0xe4e6e2, null, 6);
     const n = pts[i + 1]; if (n && !(s > 0 && z > 2.3 && n[1] < 3.7 && z < 4.6)) for (const y of [.4, .75, 1.1]) b.beam('metal', V(s * x, DECK + y, z), V(s * n[0], DECK + y, n[1]), .035, .035, 0xe4e6e2);
   });
-  // سلم الحبال (Pilot ladder) على الجانب الأيمن
-  for (const s of [-1, 1]) { b.cyl('rubber', .017, .017, 3.5, 5.08, 1.55, 3 + s * .27, 0xc9b283, null, 6); b.cyl('metal', .03, .03, 1.35, 4.98, DECK + .7, 3 + s * .34, 0xf0c020, null, 8); }
-  for (let y = 0; y < 10; y++) b.box('plain', .1, .035, y % 4 === 1 ? 1.5 : .52, 5.1, .12 + y * .33, 3, y % 4 === 1 ? 0xe39a30 : 0xb98a4e);
+  // قائما سلم الحبال على الجانب الأيمن (السلم نفسه في rope.js)
+  for (const s of [-1, 1]) { b.cyl('metal', .03, .03, 1.35, 4.98, DECK + .7, 3 + s * .34, 0xf0c020, null, 8); }
   // عنبر الشحن والحاويات
   b.box('paint', 4.6, .85, 6, 0, DECK + .42, -4.6, 0x9a4b2e); for (let i = 0; i < 5; i++) b.box('metal', 4.7, .07, .12, 0, DECK + .88, -7 + i * 1.2, 0x5c3022); solid(-2.3, 2.3, -7.6, -1.6);
   const box = (x, y, z, c) => {
@@ -97,8 +99,11 @@ function buildRhib(mats) {
   const path = new THREE.CatmullRomCurve3([V(-1.12, .52, 3.5), V(-1.16, .52, 1.5), V(-1.16, .55, -.8), V(-1, .64, -2.3), V(-.55, .78, -3.4), V(0, .84, -3.85), V(.55, .78, -3.4), V(1, .64, -2.3), V(1.16, .55, -.8), V(1.16, .52, 1.5), V(1.12, .52, 3.5)]);
   b.add('rubber', new THREE.TubeGeometry(path, 60, .26, 14), null, 0xe06a1c); for (const s of [-1, 1]) { b.add('rubber', new THREE.ConeGeometry(.26, .5, 14), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(s * 1.12, .52, 3.74), 0xe06a1c); b.box('rubber', .05, .09, 5, s * 1.42, .55, .8, 0x222528); }
   b.box('plain', 1.55, .05, 5.2, 0, RDECK - .02, .3, 0x4f5659);
-  b.box('paint', .9, .95, .55, 0, RDECK + .47, -.75, 0xeef0ee); b.box('plain', .86, .06, .5, 0, RDECK + .97, -.72, 0x1c2022, [.25, 0, 0]); b.box('lamp', .3, .2, .02, -.2, RDECK + 1.03, -.56, 0x3a8fb0, [-.7, 0, 0]); b.box('glass', .22, .14, .02, .2, RDECK + 1.02, -.56, 0x142026, [-.7, 0, 0]);
-  b.add('rubber', new THREE.TorusGeometry(.17, .017, 8, 26), new THREE.Matrix4().makeRotationX(-.5).setPosition(0, RDECK + .84, -.4), 0x111214); b.beam('metal', V(0, RDECK + .84, -.41), V(0, RDECK + .74, -.6), .04, .04, 0x888c8e); b.cyl('metal', .02, .02, .16, .34, RDECK + 1.04, -.55, 0x222222, [.4, 0, 0], 8);
+  b.box('paint', .9, 1.05, .5, 0, RDECK + .52, -.8, 0xeef0ee); b.box('plain', .86, .06, .46, 0, RDECK + 1.07, -.78, 0x1c2022, [.25, 0, 0]); b.box('lamp', .3, .2, .02, -.2, RDECK + 1.12, -.64, 0x3a8fb0, [-.7, 0, 0]); b.box('glass', .2, .13, .02, .1, RDECK + 1.11, -.64, 0x142026, [-.7, 0, 0]);
+  b.beam('metal', V(0, HELM.y, HELM.z - .01), V(0, HELM.y - .06, -.6), .04, .04, 0x888c8e); b.box('plain', .1, .06, .2, LEVER.x, LEVER.y - .1, LEVER.z, 0x15181a);
+  const mt = c => new THREE.MeshLambertMaterial({ color: c }), tilt = new THREE.Group(), wheel = new THREE.Group(), lever = new THREE.Group(); tilt.position.set(0, HELM.y, HELM.z); tilt.rotation.x = -.5; tilt.add(wheel); wheel.add(new THREE.Mesh(new THREE.TorusGeometry(.19, .018, 10, 32), mt(0x111214)), new THREE.Mesh(new THREE.CylinderGeometry(.035, .035, .03, 14).rotateX(Math.PI / 2), mt(0x9aa0a3)));
+  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(.022, .18, .012).translate(0, .09, 0), mt(0x9aa0a3)); m.rotation.z = i * Math.PI * 2 / 3; wheel.add(m); }
+  lever.position.set(LEVER.x, LEVER.y - .1, LEVER.z); lever.add(new THREE.Mesh(new THREE.CylinderGeometry(.011, .011, .14, 8).translate(0, .07, 0), mt(0xb9bdbf)), new THREE.Mesh(new THREE.SphereGeometry(.03, 14, 10).translate(0, .15, 0), mt(0xc8281c))); g.add(tilt, lever);
   for (const z of [1.05, 1.95]) { b.box('plain', .42, .55, .62, 0, RDECK + .28, z, 0x2b3033); b.box('plain', .44, .12, .66, 0, RDECK + .6, z, 0x15181a); b.beam('metal', V(-.2, RDECK + .6, z + .32), V(-.2, RDECK + 1, z + .4), .03, .03, 0xb9bdbf); b.beam('metal', V(.2, RDECK + .6, z + .32), V(.2, RDECK + 1, z + .4), .03, .03, 0xb9bdbf); b.box('plain', .44, .16, .05, 0, RDECK + .98, z + .4, 0x15181a); }
   for (const s of [-1, 1]) { b.beam('metal', V(s * .85, RDECK, 2.75), V(s * .62, RDECK + 2.05, 2.55), .06, .06, 0xc7ccce); b.box('plain', .42, .62, .62, s * .42, .98, 3.72, 0x16191b); b.box('plain', .2, .9, .24, s * .42, .3, 3.8, grey); }
   b.box('metal', 1.3, .06, .2, 0, RDECK + 2.05, 2.55, 0xc7ccce); b.box('paint', .5, .12, .3, 0, RDECK + 2.2, 2.55, 0xf4f4f0); b.cyl('metal', .012, .02, 1.5, .5, RDECK + 2.8, 2.55, 0xe6e6e0, null, 6);
@@ -106,7 +111,7 @@ function buildRhib(mats) {
   b.build(mats, g);
   const light = new THREE.Mesh(new THREE.CylinderGeometry(.09, .1, .14, 14), new THREE.MeshLambertMaterial({ color: 0x1446ff, emissive: 0x1446ff })); light.position.set(-.45, RDECK + 2.17, 2.55); g.add(light);
   for (const s of [-1, 1]) { const m = sign('خفر السواحل', 1.5, .26, { bg: '#e06a1c', fg: '#ffffff', font: 130 }); m.position.set(s * 1.434, .6, .9); m.rotation.y = s * Math.PI / 2; g.add(m); }
-  return { group: g, light };
+  return { group: g, light, wheel, lever };
 }
 
 function buildSkiff(mats, { color = 0xe8ebe6, stripe = 0x1d6a8c } = {}) {
@@ -127,7 +132,7 @@ export function buildSea(scene) {
   for (const [x, z, r, c] of [[210, -150, .5, 0x7a2f24], [-240, 60, 1.9, 0x27452f], [150, 230, -.7, 0x2f3f58]]) { const m = new THREE.Matrix4().makeRotationY(r).setPosition(x, 0, z); fb.base.copy(m); hull(fb, { L: 120, B: 20, draft: 2, free: 7, sheer: 3, rake: 6, chine: .93, deck: 7, side: c }); fb.box('plain', 16, 14, 12, 0, 13, 48, 0xe6e6e0); fb.box('plain', 5, 6, 6, 0, 22, 52, c); for (let k = 0; k < 6; k++) fb.box('shutter', 16, 5 + (k * 7 % 3) * 2.6, 11, 0, 9.5 + (k * 7 % 3) * 1.3, -42 + k * 14, [0x2d66a3, 0xb5542a, 0x6f7f45][k % 3]); }
   fb.base.identity(); fb.cyl('plaster', 2.2, 3.2, 26, -95, 12, -210, 0xf2efe6, null, 18); fb.cyl('paint', 2.6, 2.6, 3, -95, 26, -210, 0xb0281c, null, 18); fb.box('stone', 26, 4, 18, -95, 0, -210, 0x8d857a);
   fb.build(mats, far, false); far.traverse(o => o.receiveShadow = false);
-  const ship = buildShip(mats), rb = buildRhib(mats); group.add(ship.group, rb.group);
+  const ship = buildShip(mats), rb = buildRhib(mats), rope = makeRopeLadder(); ship.group.add(rope.group); group.add(ship.group, rb.group);
   const buoy = new THREE.Group(), bb = new Bucket(); bb.cyl('paint', .7, .8, .9, 0, .2, 0, 0xc8281c, null, 16); bb.cyl('metal', .1, .5, 2.4, 0, 1.8, 0, 0xc8281c, null, 8); bb.cyl('lamp', .12, .12, .2, 0, 3.1, 0, 0xffeecc, null, 10); bb.build(mats, buoy); group.add(buoy);
 
   // سطح البحر: شبكة قطبية تتبع اللاعب، وانعكاس السماء محسوب في المظلِّل
@@ -162,19 +167,20 @@ export function buildSea(scene) {
   group.add(sun, sun.target, fill); let dir = V(0, 1, 0); const cache = {};
 
   const waveY = (x, z, t = U.t.value) => WAVES.reduce((s, [a, b, k, w, h]) => s + h * Math.sin(k * (a * x + b * z) + w * t), 0) * U.amp.value;
-  const boats = [], rhib = { group: rb.group, x: 0, z: 0, yaw: 0, y: 0, speed: 0, thr: 0, steer: 0, px: 0, pz: 0, pyaw: 0, hold: false, wake: mkWake(), max: 13 }; group.add(rhib.wake);
+  const boats = [], rhib = { group: rb.group, x: 0, z: 0, yaw: 0, y: 0, speed: 0, thr: 0, steer: 0, px: 0, pz: 0, pyaw: 0, hold: false, wake: mkWake(), max: 13, lever: 0 }; group.add(rhib.wake);
   const toWorld = (o, lx, lz) => [o.x + lx * Math.cos(o.yaw) + lz * Math.sin(o.yaw), o.z - lx * Math.sin(o.yaw) + lz * Math.cos(o.yaw)];
   const toLocal = (o, x, z) => { const dx = x - o.x, dz = z - o.z, c = Math.cos(o.yaw), s = Math.sin(o.yaw); return [dx * c - dz * s, dx * s + dz * c]; };
   const place = (o, dt) => { const f = [-Math.sin(o.yaw), -Math.cos(o.yaw)], h = q => waveY(o.x + f[0] * q, o.z + f[1] * q), y = (h(2.6) + h(-2.6) + h(0)) / 3; o.y += (y - o.y) * Math.min(1, dt * 5); o.group.position.set(o.x, o.y, o.z); o.group.rotation.set((h(2.6) - h(-2.6)) / 5.2 * .7 + Math.min(.045, Math.abs(o.speed) * .004), o.yaw, -(o.steer || 0) * Math.min(1, Math.abs(o.speed) / 8) * .07, 'YXZ'); if (o.wake) { o.wake.position.set(o.x, .1 + o.y * .5, o.z); o.wake.rotation.y = o.yaw; o.wake.material.opacity = Math.min(.85, Math.max(0, Math.abs(o.speed) - .8) / 7); } };
   const inShip = (x, z) => world.mode === 'ship' && z < 21.4 && z > -16 && Math.abs(x) < ship_half(z) - .32;
   const ship_half = z => hullShape(44, 10, .34, .94)((22 - z) / 44), inRhib = (x, z) => { const [a, b] = toLocal(rhib, x, z); return Math.abs(a) < .86 && b > -2.3 && b < 2.9; };
+  const boatAt = (x, z) => boats.find(b => { if (!b.open) return false; const [a, c] = toLocal(b, x, z); return Math.abs(a) < .98 && c > -3 && c < 3.7; });
   const world = {
-    kind: 'sea', group, mats, colliders: [], sun, night: false, mode: 'ship', rhib, waveY, toWorld, toLocal, home: null,
-    ladder: { x: 5.08, z: 3, y0: .3, y1: DECK + 1.45, deck: DECK, top: [4.05, 3] },
-    floor(x, z, feet = 1e3) { const o = []; if (inShip(x, z)) o.push(DECK); if (inRhib(x, z)) o.push(rhib.y + RDECK); const k = o.filter(y => y <= feet + .7); return k.length ? Math.max(...k) : null; },
-    walk(x, z, feet) { const f = world.floor(x, z, feet); if (f === null || Math.abs(f - feet) > .8) return false; if (f < 2) { const [a, b] = toLocal(rhib, x, z); return !(Math.abs(a) < .62 && b > -1.2 && b < -.32) && !(Math.abs(a) < .4 && b > .85 && b < 2.4); } return true; },
-    setMode(m) { world.mode = m; if (m === 'ship') { group.add(ship.group); world.colliders = ship.colliders; } else { ship.group.removeFromParent(); world.colliders = []; } U.ship.value = m === 'ship' ? 1 : 0; for (const b of boats.splice(0)) { b.group.removeFromParent(); b.wake.removeFromParent(); } U.boats.value[1].x = 1e5; },
-    moor(x, z, yaw) { Object.assign(rhib, { x, z, yaw, px: x, pz: z, pyaw: yaw, speed: 0, thr: 0, steer: 0, hold: false, y: waveY(x, z) }); place(rhib, 1); },
+    kind: 'sea', rope, group, mats, colliders: [], sun, night: false, mode: 'ship', rhib, waveY, toWorld, toLocal, home: null,
+    boats, ladder: { x: 5.08, z: 3, y0: .3, y1: DECK + 1.45, deck: DECK, top: [4.05, 3], out: 5.62, land: [6, 3.1], get ready() { return rope.ready; } },
+    floor(x, z, feet = 1e3) { const o = []; if (inShip(x, z)) o.push(DECK); if (inRhib(x, z)) o.push(rhib.y + RDECK); const q = boatAt(x, z); if (q) o.push(q.y + q.deck); const k = o.filter(y => y <= feet + .7); return k.length ? Math.max(...k) : null; },
+    walk(x, z, feet) { const f = world.floor(x, z, feet); if (f === null || Math.abs(f - feet) > .8) return false; if (f < 2) { const q = boatAt(x, z); if (q && !inRhib(x, z)) { const [a, c] = toLocal(q, x, z); return !(Math.abs(a) < .46 && c > -.12 && c < .5) && !(Math.abs(a) < .72 && c > 1.95 && c < 2.45) && c > -1.15; } const [a, b] = toLocal(rhib, x, z); return !(Math.abs(a) < .58 && b > -1.2 && b < -.4) && !(Math.abs(a) < .4 && b > .85 && b < 2.4); } return true; },
+    setMode(m) { world.mode = m; if (m === 'ship') { rope.set(1); group.add(ship.group); world.colliders = ship.colliders; } else { ship.group.removeFromParent(); world.colliders = []; } U.ship.value = m === 'ship' ? 1 : 0; for (const b of boats.splice(0)) { b.group.removeFromParent(); b.wake.removeFromParent(); } U.boats.value[1].x = 1e5; },
+    moor(x, z, yaw) { Object.assign(rhib, { x, z, yaw, px: x, pz: z, pyaw: yaw, speed: 0, thr: 0, steer: 0, lever: 0, hold: false, y: waveY(x, z) }); place(rhib, 1); },
     makeBoat(o, x, z, yaw) { const b = { group: buildSkiff(mats, o), x, z, yaw, y: 0, speed: 0, steer: 0, wake: mkWake(), deck: .42 }; group.add(b.group, b.wake); boats.push(b); place(b, 1); return b; },
     setSea(rough) { world.rough = rough; U.amp.value = rough ? 1.9 : 1; },
     setTime(isNight, renderer) {
@@ -189,8 +195,9 @@ export function buildSea(scene) {
     update(t, dt = .016, p) {
       U.t.value = t; const r = rhib;
       if (!r.hold) { const want = r.thr * (r.thr < 0 ? 3 : r.max); r.speed += (want - r.speed) * (1 - Math.exp(-dt * (Math.abs(want) < Math.abs(r.speed) ? .9 : .6))); if (Math.abs(r.speed) < .03) r.speed = 0; r.yaw -= r.steer * dt * .62 * Math.min(1, Math.abs(r.speed) / 3.5 + (r.thr ? .2 : 0)) * (r.speed < -.2 ? -1 : 1); r.x -= Math.sin(r.yaw) * r.speed * dt; r.z -= Math.cos(r.yaw) * r.speed * dt; }
+      rb.wheel.rotation.z += (-r.steer * 1.6 - rb.wheel.rotation.z) * Math.min(1, dt * 10); rb.lever.rotation.x += (-r.thr * .6 - rb.lever.rotation.x) * Math.min(1, dt * 10); if (world.mode === 'ship') rope.update(t, dt);
       place(r, dt); U.boats.value[0].set(r.x, r.z, r.yaw, 0);
-      for (const b of boats) { b.yaw -= b.steer * dt * .4; b.x -= Math.sin(b.yaw) * b.speed * dt; b.z -= Math.cos(b.yaw) * b.speed * dt; place(b, dt); U.boats.value[1].set(b.x, b.z, b.yaw, 0); }
+      for (const b of boats) { b.yaw -= b.steer * dt * .4; if (!r.replay) { b.x -= Math.sin(b.yaw) * b.speed * dt; b.z -= Math.cos(b.yaw) * b.speed * dt; } place(b, dt); U.boats.value[1].set(b.x, b.z, b.yaw, 0); }
       if (p) { sea.position.set(p.x, 0, p.z); far.position.set(world.mode === 'open' ? p.x * .85 : 0, 0, world.mode === 'open' ? p.z * .85 : 0); sun.target.position.set(Math.round(p.x), 1, Math.round(p.z)); sun.position.copy(sun.target.position).addScaledVector(dir, 55); }
       buoy.position.set(26, waveY(26, -34), -34); buoy.rotation.z = Math.sin(t * .9) * .12;
       const k = Math.floor(t * 2.4) % 2; rb.light.material.emissiveIntensity = r.lights === false ? 0 : k ? 6 : .2; flash.intensity = k ? 16 : 0;

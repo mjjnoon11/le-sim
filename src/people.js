@@ -120,6 +120,11 @@ export const POSES = {
   buckle: { arms: 0, y: -.4, st: [-.06, .07, 0], spine: [.42, .12, .1], head: [.5, 0, .1], shR: [-.35, 0, -.35], elR: [-.6, 0, 0], shL: [-.45, 0, .3], elL: [-.9, 0, 0] },
   sag: { ik: 0, arms: 0, y: -.5, rx: -.42, hipR: [-1.15, 0, -.2], hipL: [-.95, 0, .16], knR: [1.75, 0, 0], knL: [1.5, 0, 0], spine: [.2, .15, .15], head: [.35, 0, .2], shR: [-.1, 0, -.6], elR: [-.4, 0, 0], shL: [-.2, 0, .5], elL: [-.5, 0, 0] },
   cower: { ik: 0, y: -.42, hipR: [-.3, 0, -.12], hipL: [-.3, 0, .12], knR: [1.85, 0, 0], knL: [1.85, 0, 0], spine: [.75, 0, 0], head: [.45, 0, 0], shR: [-1.5, 0, -.5], elR: [-2.1, 0, 0], shL: [-1.5, 0, .5], elL: [-2.1, 0, 0] },
+  // التسلق (خطوتان متبادلتان)، والقيادة واقفاً، والتقييد خلف الظهر
+  climbA: { ik: 0, arms: 0, shR: [-2.55, 0, -.08], elR: [-.3, 0, 0], shL: [-1.5, 0, .08], elL: [-1.2, 0, 0], hipR: [-.3, 0, -.1], knR: [.45, 0, 0], hipL: [-1.2, 0, .1], knL: [1.5, 0, 0], spine: [.06, 0, 0], head: [-.25, 0, 0] },
+  climbB: { ik: 0, arms: 0, shL: [-2.55, 0, .08], elL: [-.3, 0, 0], shR: [-1.5, 0, -.08], elR: [-1.2, 0, 0], hipL: [-.3, 0, .1], knL: [.45, 0, 0], hipR: [-1.2, 0, -.1], knR: [1.5, 0, 0], spine: [.06, 0, 0], head: [-.25, 0, 0] },
+  helm: { arms: 0, st: [-.05, .06, 0], shR: [-.62, .2, 0], elR: [-1.0, 0, 0], shL: [-.62, -.2, 0], elL: [-1.0, 0, 0] },
+  cuffed: { ik: 0, y: -.42, arms: 0, hipR: [-.1, 0, -.1], hipL: [-.1, 0, .1], knR: [1.62, 0, 0], knL: [1.62, 0, 0], shR: [.62, 0, .16], elR: [-.3, 0, .55], shL: [.62, 0, -.16], elL: [-.3, 0, -.55], spine: [.12, 0, 0], head: [.3, 0, 0] },
   offer: { ik: 0, shR: [-.4, 0, -.7], elR: [-.7, 0, 0], spine: [.5, 0, 0], head: [-.3, 0, 0], hipR: [-.5, 0, 0], hipL: [-.5, 0, 0], knR: [.9, 0, 0], knL: [.9, 0, 0], y: -.2 },
   fall: { ik: 0, y: .11, rx: -P / 2, shR: [-.2, 0, -.9], elR: [-.5, 0, 0], shL: [-.1, 0, .6], elL: [-.4, 0, 0], hipR: [-.35, 0, -.15], knR: [.7, 0, 0], hipL: [-.05, 0, .15], head: [0, .5, 0] },
   stun: { arms: 0, shR: [.15, 0, -.2], elR: [-1.5, 0, 0], shL: [.15, 0, .2], elL: [-1.5, 0, 0], spine: [-.18, 0, 0], head: [-.3, 0, 0], knR: [.2, 0, 0], knL: [.2, 0, 0] },
@@ -130,7 +135,7 @@ export const POSES = {
   driveOffer: { ...SIT, spine: [0, .6, 0], head: [0, .4, 0], shR: [-1.25, .75, 0], elR: [-.35, 0, 0], shL: [-.6, 0, .2], elL: [-.8, 0, 0] },
 };
 
-export function makePerson({ skin = 0xb98a66, hair = 0x17110d, beard = .55, top = 0x5a6b78, pants = 0x2b3038, shoes = 0x1c1a18, jacket = false, vest = 0, scale = 1 } = {}) {
+export function makePerson({ skin = 0xb98a66, hair = 0x17110d, beard = .55, top = 0x5a6b78, pants = 0x2b3038, shoes = 0x1c1a18, jacket = false, vest = 0, helmet = 0, scale = 1 } = {}) {
   const root = new THREE.Group(), body = new THREE.Group(), J = {}, cm = clothMat(), sm = skinMat(), meshes = [];
   root.add(body); root.scale.setScalar(scale);
   const joint = (n, parent, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); J[n] = o; return o; };
@@ -146,6 +151,7 @@ export function makePerson({ skin = 0xb98a66, hair = 0x17110d, beard = .55, top 
   ], cm, 'torso');
   put(spine, [loft([[.44, .052, .052, 0, -.004], [.52, .05, .052, 0, 0], [.57, .054, .058, 0, .004]], skin)], sm, 'head');
   const hm = put(head, [move(headGeometry(skin, hair, beard).scale(1.13, 1.08, 1.12), 0, .13, .018)], sm, 'head');
+  if (helmet) put(head, [move(paint(new THREE.SphereGeometry(1, 26, 12, 0, Math.PI * 2, 0, Math.PI * .56), helmet).scale(.112, .118, .136), 0, .162, .008, -.12), move(paint(new THREE.BoxGeometry(.05, .035, .02), 0x15181a), 0, .2, .142), ...[-1, 1].map(s => move(paint(new THREE.CylinderGeometry(.036, .036, .03, 14), 0x15181a), s * .104, .12, .01, 0, 0, P / 2))], cm, 'head');
   for (const [n, s] of [['R', -1], ['L', 1]]) {
     const sh = joint('sh' + n, spine, s * .182, .375, -.004), el = joint('el' + n, sh, 0, -.285, 0), ha = joint('ha' + n, el, 0, -.255, 0);
     put(sh, [limb(.285, [[0, .068 * k, .07 * k], [.25, .064 * k, .068 * k], [.6, .056 * k], [1, .049 * k]], top, { wr: .035 })], cm, 'arm');
@@ -165,6 +171,7 @@ export function makePerson({ skin = 0xb98a66, hair = 0x17110d, beard = .55, top 
   item('knife', kg, plain(0xbfc4c8, .22, .9), 0, -.075, .03, 0, -P / 2, 0);
   item('phone', new THREE.BoxGeometry(.074, .15, .009), plain(0x0c0d10, .12, .3), 0, -.11, .025, .1);
   item('card', new THREE.BoxGeometry(.086, .054, .002), plain(0xdfe8ea, .3), 0, -.13, .02, P / 2 - .3);
+  item('taser', mergeGeometries([new THREE.BoxGeometry(.034, .15, .04).translate(0, -.08, .05), new THREE.BoxGeometry(.032, .04, .1).translate(0, -.04, .0)]), plain(0xe7c21a, .5), 0, -.05, .015, 0, -P / 2 * .8);
   item('gun', mergeGeometries([new THREE.BoxGeometry(.026, .17, .032).translate(0, -.09, .055), new THREE.BoxGeometry(.028, .04, .11).translate(0, -.04, .0)]), plain(0x15161a, .4, .6), 0, -.05, .015, 0, -P / 2 * .8);
   const fl = new THREE.Mesh(new THREE.OctahedronGeometry(.07, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a })); fl.position.set(0, -.24, .055); fl.scale.set(.7, 2, .7); fl.visible = false; items.gun.add(fl);
   let talk = 0, t = Math.random() * 9;
@@ -174,7 +181,7 @@ export function makePerson({ skin = 0xb98a66, hair = 0x17110d, beard = .55, top 
       me.pose = n; queue = null; const set = (k, q) => { mo.rate = q; const p = POSES[k]; for (const j in BASE) mo.target[j] = structuredClone(p[j] ?? BASE[j]); if (k === 'fall') { const f = () => (Math.random() - .5) * .5; for (const j of ['shR', 'shL', 'hipR', 'hipL', 'spine', 'head']) mo.target[j][2] += f() * (j === 'spine' ? .4 : 1); mo.target.knL[0] += Math.random() * .7; } };
       if (n === 'fall' && mo.cur.ik > .6) { set('buckle', 10); queue = { t: .24 + Math.random() * .12, f: () => { set('sag', 9); queue = { t: .2, f: () => set('fall', 5) }; } }; } else set(n, r);      // الركبتان تنهاران أولاً ثم يسقط الجسم
     },
-    hit: mo.hit, flinch: mo.flinch, shoot() { mo.recoil(); flash = .05; },
+    hit: mo.hit, flinch: mo.flinch, shots: 0, shoot() { mo.recoil(); flash = .05; me.shots++; },
     hold(n) { for (const j in items) items[j].visible = j === n; me.held = n; },
     say(d) { talk = d; },
     update(dt) {
